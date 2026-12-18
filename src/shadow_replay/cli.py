@@ -7,6 +7,7 @@ import json
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 from fieldkit.recorded import verify as verify_bundle
 
@@ -176,8 +177,10 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     if not isinstance(latest, dict) or latest.get("schema") != "support.bundles-index.v1":
         raise ArtifactError("Invalid bundles/latest.json schema")
 
-    manifests_checked: list[str] = []
+    verified_by_sha: dict[str, Any] = {}
     for sub_dir in sorted(p for p in bundles_root.iterdir() if p.is_dir()):
+        if sub_dir.name.startswith(".staging-"):
+            raise ArtifactError(f"Leftover unverified staging directory in bundles: {sub_dir}")
         m_path = sub_dir / "manifest.json"
         if not m_path.is_file():
             raise ArtifactError(f"Bundle directory missing manifest.json: {sub_dir}")
@@ -186,20 +189,61 @@ def _cmd_verify(args: argparse.Namespace) -> int:
             raise ArtifactError(
                 f"Bundle dir {sub_dir.name} != manifest sha256 {verified.manifest_sha256}"
             )
-        manifests_checked.append(verified.manifest_sha256)
+        verified_by_sha[verified.manifest_sha256] = verified.manifest
 
-    if not manifests_checked:
+    if not verified_by_sha:
         raise ArtifactError("No bundles found to verify")
 
-    expected_shas = {str(entry["manifest_sha256"]) for entry in latest["subject_models"]} | {
-        str(latest["walkthrough"]["manifest_sha256"])
-    }
-    if not expected_shas.issubset(set(manifests_checked)):
-        raise ArtifactError("bundles/latest.json references missing bundle directory")
+    # S6: Bind bundles/latest.json entries to their verified manifests and comparison file!
+    subj_entries = latest.get("subject_models")
+    if not isinstance(subj_entries, list) or len(subj_entries) != 3:
+        raise ArtifactError("bundles/latest.json must list all 3 subject_models")
+    any_recorded = False
+    for entry in subj_entries:
+        sha = str(entry["manifest_sha256"])
+        if sha not in verified_by_sha:
+            raise ArtifactError(f"bundles/latest.json references missing bundle {sha}")
+        m_doc = verified_by_sha[sha]
+        if m_doc["payload"]["model_card"]["variant"] != entry["model_id"]:
+            raise ArtifactError(
+                f"Model swap in bundles/latest.json: claimed {entry['model_id']!r}, "
+                f"manifest has {m_doc['payload']['model_card']['variant']!r}"
+            )
+        if bool(m_doc["labels"]["recorded"]) != bool(entry["recorded"]):
+            raise ArtifactError("bundles/latest.json recorded flag disagrees with manifest")
+        if m_doc["schema"] != entry["schema"]:
+            raise ArtifactError("bundles/latest.json schema disagrees with manifest")
+        if bool(entry["recorded"]):
+            any_recorded = True
+
+    if bool(latest.get("recorded_runs_present")) != any_recorded:
+        raise ArtifactError("bundles/latest.json recorded_runs_present disagrees with manifests")
+
+    wt = latest["walkthrough"]
+    wt_sha = str(wt["manifest_sha256"])
+    if wt_sha not in verified_by_sha:
+        raise ArtifactError("bundles/latest.json walkthrough references missing bundle")
+    wt_doc = verified_by_sha[wt_sha]
+    if (
+        bool(wt_doc["labels"]["recorded"]) != bool(wt["recorded"])
+        or wt_doc["schema"] != wt["schema"]
+    ):
+        raise ArtifactError("bundles/latest.json walkthrough metadata disagrees with manifest")
+
+    comp_meta = latest.get("comparison")
+    if isinstance(comp_meta, dict) and isinstance(comp_meta.get("path"), str):
+        comp_candidate = bundles_root.parent / comp_meta["path"]
+        if comp_candidate.is_file():
+            comp_bytes = comp_candidate.read_bytes()
+            if sha256_hex(comp_bytes) != comp_meta.get("sha256"):
+                raise ArtifactError("bundles/latest.json comparison.sha256 mismatch")
+            comp_doc = parse_strict_json(comp_bytes.decode("utf-8"))
+            if bool(comp_doc.get("recorded")) != bool(comp_meta.get("recorded")):
+                raise ArtifactError("bundles/latest.json comparison.recorded mismatch")
 
     print(
         json.dumps(
-            {"bundles_verified": len(manifests_checked), "status": "ok"},
+            {"bundles_verified": len(verified_by_sha), "status": "ok"},
             sort_keys=True,
         )
     )
@@ -217,7 +261,17 @@ def _cmd_compare(args: argparse.Namespace) -> int:
         m_id = str(entry["model_id"])
         m_sha = str(entry["manifest_sha256"])
         verified = verify_bundle(bundles_root / m_sha / "manifest.json")
+        if verified.manifest["payload"]["model_card"]["variant"] != m_id:
+            raise ArtifactError(
+                f"Model swap in latest.json: {m_id!r} != "
+                f"{verified.manifest['payload']['model_card']['variant']!r}"
+            )
         is_rec = bool(verified.manifest["labels"]["recorded"])
+        if (
+            bool(entry.get("recorded")) != is_rec
+            or entry.get("schema") != verified.manifest["schema"]
+        ):
+            raise ArtifactError("bundles/latest.json entry disagrees with verified manifest")
         if not is_rec:
             all_recorded = False
         raw_idx = parse_strict_json(
@@ -228,7 +282,12 @@ def _cmd_compare(args: argparse.Namespace) -> int:
         not_run_cnt = int(verified.manifest["evaluation"]["aggregates"]["not_run"])
         if not_run_cnt == len(scores):
             status = "not_run"
-            reason: str | None = "Awaiting execution on one 12 GB RTX 5070."
+            out_err = verified.manifest["payload"]["output"].get("error")
+            reason: str | None = (
+                str(out_err)
+                if isinstance(out_err, str) and out_err
+                else "Awaiting execution on one 12 GB RTX 5070."
+            )
         elif is_rec:
             status = "recorded"
             reason = None
@@ -247,9 +306,13 @@ def _cmd_compare(args: argparse.Namespace) -> int:
 
     recomputed = build_comparison(tuple(comp_inputs), recorded=all_recorded)
     if args.check:
-        actual = parse_strict_json(comp_path.read_text(encoding="utf-8"))
+        actual_bytes = comp_path.read_bytes()
+        actual = parse_strict_json(actual_bytes.decode("utf-8"))
         if actual != recomputed:
             raise ArtifactError("Paired comparison artifact does not match bundles")
+        comp_meta = latest.get("comparison")
+        if isinstance(comp_meta, dict) and sha256_hex(actual_bytes) != comp_meta.get("sha256"):
+            raise ArtifactError("bundles/latest.json comparison.sha256 does not match file")
         print(
             json.dumps(
                 {"recorded": recomputed["recorded"], "status": "ok"},

@@ -5,13 +5,14 @@ from __future__ import annotations
 import json
 import os
 import platform
+import shutil
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from fieldkit.common import references as fk_references
-from fieldkit.common import reject_oracle, reject_private
-from fieldkit.recorded import VerifiedRun, verify
+from fieldkit.recorded import VerifiedRun, validate_run, verify
 
 from shadow_replay.agent.policy import load_support_policy
 from shadow_replay.agent.prompt import (
@@ -46,7 +47,12 @@ from shadow_replay.score import (
 from shadow_replay.tickets.generator import load_frozen_split
 from shadow_replay.tickets.stream import GENERATOR_VERSION, PUBLIC_SEED
 from shadow_replay.types import SplitName, TicketLabel, ToolEvent
-from shadow_replay.verify_plugin import build_bundle_aggregates
+from shadow_replay.verify_plugin import (
+    build_bundle_aggregates,
+    parse_sse_wire_bytes,
+    reject_bundle_oracle,
+    reject_bundle_private,
+)
 
 DEFAULT_PLACEHOLDER_COMMIT = "0" * 40
 
@@ -112,12 +118,12 @@ class _BundleBuilder:
     ) -> str:
         if mime == "application/json":
             parsed = parse_strict_json(raw_bytes.decode("utf-8"))
-            reject_private(parsed)
+            reject_bundle_private(parsed)
             body = canonical_bytes(parsed)
             refs = sorted(fk_references(parsed))
         else:
             if mime.startswith("text/"):
-                reject_private(raw_bytes.decode("utf-8"))
+                reject_bundle_private(raw_bytes.decode("utf-8", errors="strict"))
             body = raw_bytes
             refs = []
 
@@ -217,7 +223,13 @@ def export_run_bundle(
             f"{sorted(journal_state.open_tickets)}"
         )
     verify_store_against_journal(store, journal_state)
-    raw_meta = parse_strict_json(meta_path.read_text(encoding="utf-8"))
+    raw_meta_bytes = meta_path.read_bytes()
+    if (
+        journal_state.run_meta_sha256 is not None
+        and sha256_hex(raw_meta_bytes) != journal_state.run_meta_sha256
+    ):
+        raise ArtifactError("run_meta.json SHA-256 disagrees with journal run_opened entry")
+    raw_meta = parse_strict_json(raw_meta_bytes.decode("utf-8"))
     if not isinstance(raw_meta, dict):
         raise ArtifactError("Invalid run_meta.json")
 
@@ -380,7 +392,7 @@ def export_run_bundle(
                 ext=".json",
                 source_bytes=req_bytes,
             )
-            reject_oracle(parse_strict_json(req_bytes.decode("utf-8")))
+            reject_bundle_oracle(parse_strict_json(req_bytes.decode("utf-8")))
             body_refs.append({"file": req_body_rel})
             input_requests.append(
                 {
@@ -395,24 +407,34 @@ def export_run_bundle(
             deliv_ns = req_doc.get("completed_ns")
             first_ns = req_doc.get("first_chunk_ns")
 
-            if deliv_ns is not None:
-                dur_ms = round(max(0, int(deliv_ns) - int(rec_ns)) / 1_000_000.0, 3)
-                total_model_ns += max(0, int(deliv_ns) - int(rec_ns))
-                total_ms_obj = _measured_metric(dur_ms, "ms", "client-monotonic")
+            if not recorded:
+                ex_reason = "Example bundle; no model weights were executed."
+                total_ms_obj = _unavailable_metric("ms", ex_reason)
+                ttft_obj = _unavailable_metric("ms", ex_reason)
+                dec_obj = _unavailable_metric("ms", ex_reason)
+                held_obj = _unavailable_metric("ms", ex_reason)
             else:
-                total_ms_obj = _unavailable_metric("ms", "Stream interrupted before completion.")
+                if deliv_ns is not None:
+                    dur_ms = round(max(0, int(deliv_ns) - int(rec_ns)) / 1_000_000.0, 3)
+                    total_model_ns += max(0, int(deliv_ns) - int(rec_ns))
+                    total_ms_obj = _measured_metric(dur_ms, "ms", "client-monotonic")
+                else:
+                    total_ms_obj = _unavailable_metric(
+                        "ms", "Stream interrupted before completion."
+                    )
 
-            if first_ns is not None:
-                ttft_val = round(max(0, int(first_ns) - int(rec_ns)) / 1_000_000.0, 3)
-                ttft_obj = _measured_metric(ttft_val, "ms", "client-monotonic")
-            else:
-                ttft_obj = _unavailable_metric("ms", "No SSE chunk received.")
+                if first_ns is not None:
+                    ttft_val = round(max(0, int(first_ns) - int(rec_ns)) / 1_000_000.0, 3)
+                    ttft_obj = _measured_metric(ttft_val, "ms", "client-monotonic")
+                else:
+                    ttft_obj = _unavailable_metric("ms", "No SSE chunk received.")
 
-            if first_ns is not None and deliv_ns is not None:
-                dec_val = round(max(0, int(deliv_ns) - int(first_ns)) / 1_000_000.0, 3)
-                dec_obj = _measured_metric(dec_val, "ms", "client-monotonic")
-            else:
-                dec_obj = _unavailable_metric("ms", "Incomplete decode window.")
+                if first_ns is not None and deliv_ns is not None:
+                    dec_val = round(max(0, int(deliv_ns) - int(first_ns)) / 1_000_000.0, 3)
+                    dec_obj = _measured_metric(dec_val, "ms", "client-monotonic")
+                else:
+                    dec_obj = _unavailable_metric("ms", "Incomplete decode window.")
+                held_obj = _measured_metric(0.0, "ms", "shadow-harness-nonblocking")
 
             request_timings.append(
                 {
@@ -424,7 +446,7 @@ def export_run_bundle(
                     "engine_ms": _unavailable_metric(
                         "ms", "Engine-internal timing header not required over OpenAI SSE."
                     ),
-                    "held_ms": _measured_metric(0.0, "ms", "shadow-harness-nonblocking"),
+                    "held_ms": held_obj,
                     "queue_ms": _unavailable_metric(
                         "ms", "Single-concurrency sequential runner; server queue uninstrumented."
                     ),
@@ -435,21 +457,33 @@ def export_run_bundle(
             )
 
             resp_sha = req_doc.get("response_body_sha256")
+            req_err = req_doc.get("error")
             resp_body_rel: str | None = None
-            extracted_tcalls: list[dict[str, Any]] = []
+            extracted_tcalls: list[dict[str, str]] = []
             extracted_text = ""
             if isinstance(resp_sha, str):
                 resp_bytes = store.read_body(resp_sha)
-                resp_body_rel = builder.add_bytes(
-                    role_dir="bodies",
-                    role="response",
-                    mime="text/event-stream",
-                    raw_bytes=resp_bytes,
-                    ext=".sse",
-                    source_bytes=resp_bytes,
-                )
-                body_refs.append({"file": resp_body_rel})
-                extracted_text, extracted_tcalls = _parse_sse_summary(resp_bytes)
+                if isinstance(req_err, str) and req_err.startswith("http_4"):
+                    resp_body_rel = builder.add_bytes(
+                        role_dir="bodies",
+                        role="response",
+                        mime="text/plain",
+                        raw_bytes=resp_bytes,
+                        ext=".txt",
+                        source_bytes=resp_bytes,
+                    )
+                    body_refs.append({"file": resp_body_rel})
+                else:
+                    resp_body_rel = builder.add_bytes(
+                        role_dir="bodies",
+                        role="response",
+                        mime="text/event-stream",
+                        raw_bytes=resp_bytes,
+                        ext=".sse",
+                        source_bytes=resp_bytes,
+                    )
+                    body_refs.append({"file": resp_body_rel})
+                    extracted_text, extracted_tcalls, _, _, _ = parse_sse_wire_bytes(resp_bytes)
 
                 tcalls_out: list[dict[str, Any]] = []
                 for tc in extracted_tcalls:
@@ -517,17 +551,21 @@ def export_run_bundle(
             }
         )
 
+    spec = _resolve_model_spec(model_id)
     if not input_requests:
         t0 = tickets[0]
-        placeholder_req = {
+        placeholder_req: dict[str, Any] = {
             "max_tokens": 1024,
             "messages": build_initial_messages(t0, policy),
             "model": model_id,
             "seed": 0,
             "stream": True,
+            "stream_options": {"include_usage": True},
             "temperature": 0,
             "tools": openai_tool_schemas(),
         }
+        if spec.disable_thinking:
+            placeholder_req["chat_template_kwargs"] = {"enable_thinking": False}
         req0_rel = builder.add_json(role_dir="bodies", role="request", obj=placeholder_req)
         input_requests.append(
             {"forwarded": {"file": req0_rel}, "order": 0, "received": {"file": req0_rel}}
@@ -601,12 +639,29 @@ def export_run_bundle(
         out_state = "completed"
         out_error = None
 
-    spec = _resolve_model_spec(model_id)
     scenario_slug = scenario_override or f"{model_id.lower()}-{split}"
+    raw_weights = list(raw_meta.get("weights", []))
+    if not raw_weights and isinstance(raw_meta.get("weights_sha256"), str):
+        raw_weights = [
+            {
+                "bytes": int(raw_meta.get("weights_bytes", 0)),
+                "sha256": str(raw_meta["weights_sha256"]),
+            }
+        ]
+    resolved_engine_build = str(
+        raw_meta.get("engine_build") or raw_meta.get("server_build") or "unrecorded"
+    )
+    resolved_engine_version = str(
+        raw_meta.get("engine_version") or raw_meta.get("server_build") or "unrecorded"
+    )
 
     if recorded:
         if not recorded_at:
             raise ArtifactError("recorded_at ISO-8601 timestamp is required when recorded=True")
+        if not raw_weights or resolved_engine_build in ("", "unrecorded"):
+            raise ArtifactError(
+                "Recorded bundle requires weights_sha256/weights and server_build provenance"
+            )
         schema_name = "field.recorded-run.v1"
         identity_block: dict[str, Any] = {
             "engagement": "cotter-and-key-support-shadow",
@@ -623,12 +678,8 @@ def export_run_bundle(
             "synthetic": True,
         }
         evidence_kind = "captured"
-        model_source_status = "available" if raw_meta.get("weights") else "unavailable"
-        model_unavail_reason = (
-            None
-            if raw_meta.get("weights")
-            else "Weights digest recorded separately in run metadata."
-        )
+        model_source_status = "available"
+        model_unavail_reason = None
     else:
         schema_name = "field.example-run.v1"
         reason_text = unavailable_reason or (
@@ -676,9 +727,12 @@ def export_run_bundle(
                 "output_limit": 1024,
                 "placement": str(raw_meta.get("placement", "one 12 GB RTX 5070")),
                 "quantization": {
-                    "bits_per_weight": 4.5,
+                    "bits_per_weight": None,
                     "format": "GGUF",
-                    "reason": "Fits 14B weights + 8192-token KV cache on one 12 GB RTX 5070.",
+                    "reason": (
+                        "4-bit Q4_K_M quantization scheme shared across all three models; "
+                        "fit on one 12 GB RTX 5070 is to be measured by the pilot."
+                    ),
                     "scheme": "Q4_K_M",
                 },
                 "reasoning": "disabled" if spec.disable_thinking else "default",
@@ -691,11 +745,11 @@ def export_run_bundle(
             "energy": [],
             "engine": {
                 "base_commit": raw_meta.get("engine_base_commit"),
-                "build": str(raw_meta.get("engine_build", "unrecorded")),
+                "build": resolved_engine_build,
                 "modified": bool(raw_meta.get("engine_modified", False)),
                 "name": str(raw_meta.get("engine_name", "llama-server")),
                 "patch_digest": raw_meta.get("engine_patch_digest"),
-                "version": str(raw_meta.get("engine_version", "unrecorded")),
+                "version": resolved_engine_version,
             },
             "input": {
                 "requests": input_requests,
@@ -710,7 +764,7 @@ def export_run_bundle(
                 "source_status": model_source_status,
                 "unavailable_reason": model_unavail_reason,
                 "variant": spec.variant,
-                "weights": list(raw_meta.get("weights", [])),
+                "weights": raw_weights,
             },
             "output": {
                 "error": out_error,
@@ -725,28 +779,28 @@ def export_run_bundle(
                 "attempt": {
                     "active_seconds": (
                         _measured_metric(wall_s, "s", "client-monotonic")
-                        if has_exec
-                        else _unavailable_metric("s", "Not yet executed.")
+                        if (recorded and has_exec)
+                        else _unavailable_metric("s", "Not yet executed on target GPU.")
                     ),
                     "model_seconds": (
                         _measured_metric(model_s, "s", "client-monotonic")
-                        if has_exec
-                        else _unavailable_metric("s", "Not yet executed.")
+                        if (recorded and has_exec)
+                        else _unavailable_metric("s", "Not yet executed on target GPU.")
                     ),
                     "overhead_seconds": (
                         _measured_metric(overhead_s, "s", "client-monotonic")
-                        if has_exec
-                        else _unavailable_metric("s", "Not yet executed.")
+                        if (recorded and has_exec)
+                        else _unavailable_metric("s", "Not yet executed on target GPU.")
                     ),
                     "tool_wait_seconds": (
                         _measured_metric(0.0, "s", "in-memory-synthetic-backend")
-                        if has_exec
-                        else _unavailable_metric("s", "Not yet executed.")
+                        if (recorded and has_exec)
+                        else _unavailable_metric("s", "Not yet executed on target GPU.")
                     ),
                     "wall_seconds": (
                         _measured_metric(wall_s, "s", "client-monotonic")
-                        if has_exec
-                        else _unavailable_metric("s", "Not yet executed.")
+                        if (recorded and has_exec)
+                        else _unavailable_metric("s", "Not yet executed on target GPU.")
                     ),
                 },
                 "requests": request_timings,
@@ -758,7 +812,7 @@ def export_run_bundle(
                         "tokens",
                         "openai-sse-usage",
                     )
-                    if has_token_usage
+                    if (recorded and has_token_usage)
                     else _unavailable_metric(
                         "tokens", "Token usage not emitted or model not yet executed."
                     )
@@ -811,6 +865,10 @@ def export_run_bundle(
         "schema": schema_name,
     }
 
+    # M1 + M2: Validate manifest in memory, stage in temporary directory, verify, then rename!
+    reject_bundle_private(manifest)
+    validate_run(manifest)
+
     manifest_bytes = canonical_bytes(manifest)
     manifest_sha = sha256_hex(manifest_bytes)
     release_doc = {
@@ -827,56 +885,34 @@ def export_run_bundle(
     }
     release_bytes = canonical_bytes(release_doc)
 
+    bundles_root.mkdir(parents=True, exist_ok=True)
     bundle_dir = bundles_root / manifest_sha
     if bundle_dir.exists():
         raise ArtifactError(f"Immutable bundle directory already exists: {bundle_dir}")
 
-    touched_dirs: set[Path] = {bundles_root, bundle_dir}
-    for rel_path, body in builder.material.items():
-        target = bundle_dir / rel_path
-        _write_exclusive(target, body)
-        touched_dirs.add(target.parent)
+    staging_dir = bundles_root / f".staging-{manifest_sha}-{os.getpid()}-{time.time_ns()}"
+    try:
+        touched_dirs: set[Path] = {staging_dir}
+        for rel_path, body in builder.material.items():
+            target = staging_dir / rel_path
+            _write_exclusive(target, body)
+            touched_dirs.add(target.parent)
 
-    _write_exclusive(bundle_dir / "manifest.json", manifest_bytes)
-    _write_exclusive(bundle_dir / "release.json", release_bytes)
-    for d in sorted(touched_dirs, key=lambda p: len(p.parts), reverse=True):
-        if d.is_dir():
-            _fsync_dir(d)
+        _write_exclusive(staging_dir / "manifest.json", manifest_bytes)
+        _write_exclusive(staging_dir / "release.json", release_bytes)
+        for d in sorted(touched_dirs, key=lambda p: len(p.parts), reverse=True):
+            if d.is_dir():
+                _fsync_dir(d)
 
+        _ = verify(staging_dir / "manifest.json")
+        os.rename(staging_dir, bundle_dir)
+    except BaseException:
+        shutil.rmtree(staging_dir, ignore_errors=True)
+        raise
+
+    _fsync_dir(bundles_root)
     verified = verify(bundle_dir / "manifest.json")
     return bundle_dir, verified
-
-
-def _parse_sse_summary(sse_bytes: bytes) -> tuple[str, list[dict[str, str]]]:
-    text_parts: list[str] = []
-    calls_by_idx: dict[int, dict[str, str]] = {}
-    for line in sse_bytes.decode("utf-8", errors="replace").splitlines():
-        stripped = line.strip()
-        if not stripped.startswith("data:"):
-            continue
-        payload = stripped[5:].strip()
-        if payload == "[DONE]" or not payload:
-            continue
-        try:
-            chunk = json.loads(payload)
-        except ValueError:
-            continue
-        for choice in chunk.get("choices", []):
-            delta = choice.get("delta", {})
-            if isinstance(delta.get("content"), str):
-                text_parts.append(delta["content"])
-            for tc in delta.get("tool_calls", []):
-                idx = int(tc.get("index", 0))
-                slot = calls_by_idx.setdefault(idx, {"arguments_raw": "", "id": "", "name": ""})
-                if isinstance(tc.get("id"), str) and tc["id"]:
-                    slot["id"] = tc["id"]
-                fn = tc.get("function", {})
-                if isinstance(fn.get("name"), str) and fn["name"]:
-                    slot["name"] += fn["name"]
-                if isinstance(fn.get("arguments"), str):
-                    slot["arguments_raw"] += fn["arguments"]
-    ordered = [calls_by_idx[k] for k in sorted(calls_by_idx)]
-    return "".join(text_parts), ordered
 
 
 def export_prereplay_subject_bundles(
@@ -1203,11 +1239,11 @@ def export_walkthrough_example_bundle(
         )
 
         planned_calls = _build_walkthrough_calls_for_ticket(ticket, gold)
-        final_text = f"Completed structured workflow for {tid}."
+        final_text = ""
         request_ids: list[str] = []
         request_sha256s: list[str] = []
 
-        for step_idx in range(len(planned_calls) + 1):
+        for step_idx, (t_name, t_args) in enumerate(planned_calls):
             req_id = f"{tid}-a1-s{step_idx + 1:02d}"
             req_payload = {
                 "max_tokens": 1024,
@@ -1215,6 +1251,7 @@ def export_walkthrough_example_bundle(
                 "model": model_id,
                 "seed": 0,
                 "stream": True,
+                "stream_options": {"include_usage": True},
                 "temperature": 0,
                 "tools": tools_schema,
             }
@@ -1226,88 +1263,61 @@ def export_walkthrough_example_bundle(
             deliv_ns = clock_ns + 18_000_000
             clock_ns += 25_000_000
 
-            if step_idx < len(planned_calls):
-                t_name, t_args = planned_calls[step_idx]
-                args_raw = json.dumps(t_args, sort_keys=True)
-                call_id = f"call_{tid.lower().replace('-', '')}_{step_idx}"
-                sse_bytes = _deterministic_sse_bytes(
-                    step_id=f"step-{att_id}-{step_idx}",
-                    tool_call={"arguments_raw": args_raw, "id": call_id, "name": t_name},
-                    content_text="",
-                    prompt_tokens=320 + step_idx * 45,
-                    completion_tokens=28,
-                )
-                resp_sha = store.store_body(sse_bytes)
-                req_rec_sha, _ = store.write_chat_request(
-                    request_id=req_id,
-                    ticket_id=tid,
-                    attempt_number=1,
-                    step_index=step_idx + 1,
-                    model_id=model_id,
-                    request_body_sha256=req_sha,
-                    response_body_sha256=resp_sha,
-                    started_ns=str(rec_ns),
-                    first_chunk_ns=str(first_ns),
-                    completed_ns=str(deliv_ns),
-                    chunk_offsets_ns=["5000000", "16000000", "18000000"],
-                    http_status=200,
-                    finish_reason="tool_calls",
-                    prompt_tokens=320 + step_idx * 45,
-                    completion_tokens=28,
-                    error=None,
-                )
-                request_ids.append(req_id)
-                request_sha256s.append(req_rec_sha)
-                tool_res = backend.execute(t_name, t_args)
-                messages.append(
-                    {
-                        "content": None,
-                        "role": "assistant",
-                        "tool_calls": [
-                            {
-                                "function": {"arguments": args_raw, "name": t_name},
-                                "id": call_id,
-                                "type": "function",
-                            }
-                        ],
-                    }
-                )
-                messages.append(
-                    {
-                        "content": canonical_bytes(tool_res).decode("utf-8"),
-                        "role": "tool",
-                        "tool_call_id": call_id,
-                    }
-                )
-            else:
-                sse_bytes = _deterministic_sse_bytes(
-                    step_id=f"step-{att_id}-{step_idx}",
-                    tool_call=None,
-                    content_text=final_text,
-                    prompt_tokens=360 + step_idx * 45,
-                    completion_tokens=20,
-                )
-                resp_sha = store.store_body(sse_bytes)
-                req_rec_sha, _ = store.write_chat_request(
-                    request_id=req_id,
-                    ticket_id=tid,
-                    attempt_number=1,
-                    step_index=step_idx + 1,
-                    model_id=model_id,
-                    request_body_sha256=req_sha,
-                    response_body_sha256=resp_sha,
-                    started_ns=str(rec_ns),
-                    first_chunk_ns=str(first_ns),
-                    completed_ns=str(deliv_ns),
-                    chunk_offsets_ns=["5000000", "16000000", "18000000"],
-                    http_status=200,
-                    finish_reason="stop",
-                    prompt_tokens=360 + step_idx * 45,
-                    completion_tokens=20,
-                    error=None,
-                )
-                request_ids.append(req_id)
-                request_sha256s.append(req_rec_sha)
+            args_raw = json.dumps(t_args, sort_keys=True)
+            call_id = f"call_{tid.lower().replace('-', '')}_{step_idx}"
+            sse_bytes = _deterministic_sse_bytes(
+                step_id=f"step-{att_id}-{step_idx}",
+                tool_call={"arguments_raw": args_raw, "id": call_id, "name": t_name},
+                content_text="",
+                prompt_tokens=320 + step_idx * 45,
+                completion_tokens=28,
+            )
+            resp_sha = store.store_body(sse_bytes)
+            req_rec_sha, _ = store.write_chat_request(
+                request_id=req_id,
+                ticket_id=tid,
+                attempt_number=1,
+                step_index=step_idx + 1,
+                model_id=model_id,
+                request_body_sha256=req_sha,
+                response_body_sha256=resp_sha,
+                started_ns=str(rec_ns),
+                first_chunk_ns=str(first_ns),
+                completed_ns=str(deliv_ns),
+                chunk_offsets_ns=["5000000", "16000000", "18000000"],
+                http_status=200,
+                finish_reason="tool_calls",
+                prompt_tokens=320 + step_idx * 45,
+                completion_tokens=28,
+                error=None,
+            )
+            request_ids.append(req_id)
+            request_sha256s.append(req_rec_sha)
+            tool_res = backend.execute(t_name, t_args)
+            if t_name == "reply" and isinstance(t_args.get("message"), str):
+                final_text = t_args["message"]
+            elif t_name == "escalate" and isinstance(t_args.get("reason"), str):
+                final_text = t_args["reason"]
+            messages.append(
+                {
+                    "content": None,
+                    "role": "assistant",
+                    "tool_calls": [
+                        {
+                            "function": {"arguments": args_raw, "name": t_name},
+                            "id": call_id,
+                            "type": "function",
+                        }
+                    ],
+                }
+            )
+            messages.append(
+                {
+                    "content": canonical_bytes(tool_res).decode("utf-8"),
+                    "role": "tool",
+                    "tool_call_id": call_id,
+                }
+            )
 
         att_sha, _ = store.write_attempt_record(
             ticket_id=tid,
@@ -1401,7 +1411,9 @@ def build_prereplay_bundle_suite(
             bundle_sha256=str(subject_results[spec.model_id]["manifest_sha256"]),
             status="not_run",
             scores=tuple(subject_results[spec.model_id]["scores"]),
-            not_run_reason="Awaiting execution on one 12 GB RTX 5070.",
+            not_run_reason=str(
+                subject_results[spec.model_id]["manifest"]["payload"]["output"]["error"]
+            ),
         )
         for spec in SUBJECT_MODELS
     )

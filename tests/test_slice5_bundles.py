@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import json
+import re
 import shutil
 import subprocess
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -12,13 +16,15 @@ import pytest
 from fieldkit.common import InvalidArtifact, canonical, digest, read_json
 from fieldkit.recorded import verify
 
-from shadow_replay.canonical import ArtifactError, canonical_bytes, parse_strict_json
+from shadow_replay.canonical import ArtifactError, canonical_bytes, parse_strict_json, sha256_hex
 from shadow_replay.cli import main as cli_main
 from shadow_replay.export import (
     build_prereplay_bundle_suite,
     export_run_bundle,
     export_walkthrough_example_bundle,
 )
+from shadow_replay.runner.run import run_model_replay
+from shadow_replay.tickets.generator import load_frozen_split
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TICKETS_DIR = REPO_ROOT / "data" / "tickets"
@@ -109,7 +115,7 @@ def _invoke_fieldkit_cli(manifest_path: Path) -> subprocess.CompletedProcess[str
     )
 
 
-def test_prereplay_bundle_suite_and_cli_verify(tmp_path: Path) -> None:
+def test_prereplay_bundle_suite_cli_verify_and_index_binding(tmp_path: Path) -> None:
     bundles_root = tmp_path / "bundles"
     comparisons_dir = tmp_path / "comparisons"
     scratch_runs = tmp_path / "scratch_runs"
@@ -123,7 +129,6 @@ def test_prereplay_bundle_suite_and_cli_verify(tmp_path: Path) -> None:
     assert index["recorded_runs_present"] is False
     assert len(index["subject_models"]) == 3
 
-    # CLI verify & compare --check must succeed
     assert cli_main(["verify", "--bundles-root", str(bundles_root)]) == 0
     assert (
         cli_main(
@@ -139,7 +144,6 @@ def test_prereplay_bundle_suite_and_cli_verify(tmp_path: Path) -> None:
         == 0
     )
 
-    # Direct `field-kit recorded verify` CLI must exit 0 on every exported bundle
     for entry in index["subject_models"]:
         m_path = tmp_path / entry["manifest_path"]
         proc = _invoke_fieldkit_cli(m_path)
@@ -148,6 +152,10 @@ def test_prereplay_bundle_suite_and_cli_verify(tmp_path: Path) -> None:
         assert m_doc["schema"] == "field.example-run.v1"
         assert m_doc["labels"]["recorded"] is False
         assert m_doc["evaluation"]["aggregates"]["not_run"] == 300
+        # S8 + N2: zero unmeasured fit or token claims in example manifests
+        assert m_doc["payload"]["configuration"]["quantization"]["bits_per_weight"] is None
+        assert "to be measured" in m_doc["payload"]["configuration"]["quantization"]["reason"]
+        assert m_doc["payload"]["tokens"]["engine"]["value"] is None
 
     wt_path = tmp_path / index["walkthrough"]["manifest_path"]
     proc_wt = _invoke_fieldkit_cli(wt_path)
@@ -155,6 +163,33 @@ def test_prereplay_bundle_suite_and_cli_verify(tmp_path: Path) -> None:
     wt_doc = parse_strict_json(wt_path.read_text(encoding="utf-8"))
     assert wt_doc["evaluation"]["aggregates"]["resolved_correctly"] == 4
     assert wt_doc["evaluation"]["aggregates"]["not_run"] == 296
+    assert wt_doc["payload"]["tokens"]["engine"]["value"] is None
+
+    # S6: Swapping model_ids in bundles/latest.json must fail BOTH verify and compare --check!
+    swapped_index = parse_strict_json((bundles_root / "latest.json").read_text(encoding="utf-8"))
+    swapped_index["subject_models"][0]["model_id"] = "Qwen3-14B"
+    swapped_index["subject_models"][2]["model_id"] = "Qwen3-8B"
+    (bundles_root / "latest.json").write_bytes(canonical_bytes(swapped_index) + b"\n")
+    assert cli_main(["verify", "--bundles-root", str(bundles_root)]) == 1
+    assert (
+        cli_main(
+            [
+                "compare",
+                "--check",
+                "--bundles-root",
+                str(bundles_root),
+                "--comparison-file",
+                str(comparisons_dir / "latest.json"),
+            ]
+        )
+        == 1
+    )
+
+    # S6: Falsifying recorded_runs_present / comparison.sha256 in latest.json must fail verify!
+    falsified = parse_strict_json(canonical_bytes(index).decode("utf-8"))
+    falsified["recorded_runs_present"] = True
+    (bundles_root / "latest.json").write_bytes(canonical_bytes(falsified) + b"\n")
+    assert cli_main(["verify", "--bundles-root", str(bundles_root)]) == 1
 
 
 def test_deterministic_reexport_produces_identical_manifest_sha256(tmp_path: Path) -> None:
@@ -182,21 +217,28 @@ def clean_walkthrough_bundle(tmp_path_factory: pytest.TempPathFactory) -> dict[s
 
 
 @pytest.mark.parametrize(
-    "tamper_kind",
+    ("tamper_kind", "expected_match"),
     [
-        "flipped_payload_byte",
-        "missing_body",
-        "edited_score_rehashed",
-        "edited_report_rehashed",
-        "edited_trace_events_rehashed",
-        "claimed_recorded_on_example_manifest",
-        "injected_private_path",
-        "injected_private_key",
-        "injected_oracle_key",
+        ("flipped_payload_byte", "integrity|mismatch"),
+        ("missing_body", "No such file|missing"),
+        ("edited_score_rehashed", "Tampered or mismatched per-ticket score"),
+        ("edited_report_rehashed", "score report does not match"),
+        ("edited_trace_events_rehashed", "tool_events do not match"),
+        ("claimed_recorded_on_example_manifest", "False was expected|schema|recorded"),
+        ("injected_private_usr_path", "private location|Private host path"),
+        ("injected_private_var_path", "Private host path"),
+        ("injected_windows_drive_path", "Private host path"),
+        ("injected_private_cwd_key", "Private field forbidden"),
+        ("injected_extended_oracle_key", "oracle|scoring answer"),
+        ("forged_display_text", "display_text tampered"),
+        ("tampered_request_seed", "Request seed"),
     ],
 )
-def test_tamper_suite_exits_nonzero_on_fieldkit_verify(
-    tmp_path: Path, clean_walkthrough_bundle: dict[str, Any], tamper_kind: str
+def test_tamper_suite_exits_nonzero_with_expected_reason(
+    tmp_path: Path,
+    clean_walkthrough_bundle: dict[str, Any],
+    tamper_kind: str,
+    expected_match: str,
 ) -> None:
     tampered_dir = tmp_path / "tampered"
     shutil.copytree(clean_walkthrough_bundle["bundle_dir"], tampered_dir)
@@ -217,7 +259,6 @@ def test_tamper_suite_exits_nonzero_on_fieldkit_verify(
     elif tamper_kind == "edited_score_rehashed":
         scores_rel = raw_idx["scores"]["file"]
         scores_doc = read_json((tampered_dir / scores_rel).read_bytes())
-        # Flip T-0001 resolved_correctly from True to False and re-hash the entire bundle!
         scores_doc["items"][0]["resolved_correctly"] = False
         scores_doc["items"][0]["outcome"] = "missed"
         _rewrite_content_addressed_json(tampered_dir, manifest, scores_rel, scores_doc)
@@ -231,46 +272,321 @@ def test_tamper_suite_exits_nonzero_on_fieldkit_verify(
     elif tamper_kind == "edited_trace_events_rehashed":
         traces_rel = raw_idx["traces"]["file"]
         traces_doc = read_json((tampered_dir / traces_rel).read_bytes())
-        # Tamper tool_events on T-0001 without matching raw SSE response body
         traces_doc["items"][0]["tool_events"] = []
         _rewrite_content_addressed_json(tampered_dir, manifest, traces_rel, traces_doc)
         _rebind_bundle(tampered_dir, manifest)
     elif tamper_kind == "claimed_recorded_on_example_manifest":
         manifest["labels"]["recorded"] = True
         _rebind_bundle(tampered_dir, manifest)
-    elif tamper_kind == "injected_private_path":
-        manifest["provenance"]["ci_unavailable_reason"] = "Exported from /Users/example/private/run"
+    elif tamper_kind == "injected_private_usr_path":
+        manifest["provenance"]["ci_unavailable_reason"] = "From /Users/example/private/run"
         _rebind_bundle(tampered_dir, manifest)
-    elif tamper_kind == "injected_private_key":
+    elif tamper_kind == "injected_private_var_path":
         traces_rel = raw_idx["traces"]["file"]
         traces_doc = read_json((tampered_dir / traces_rel).read_bytes())
-        traces_doc["launch_env"] = {"CUDA_VISIBLE_DEVICES": "0"}
+        traces_doc["items"][0]["final_assistant_text"] = "Log at /private/var/folders/xx/run.log"
         _rewrite_content_addressed_json(tampered_dir, manifest, traces_rel, traces_doc)
         _rebind_bundle(tampered_dir, manifest)
-    elif tamper_kind == "injected_oracle_key":
+    elif tamper_kind == "injected_windows_drive_path":
+        traces_rel = raw_idx["traces"]["file"]
+        traces_doc = read_json((tampered_dir / traces_rel).read_bytes())
+        traces_doc["items"][0]["final_assistant_text"] = "Model at c:\\users\\local\\qwen.gguf"
+        _rewrite_content_addressed_json(tampered_dir, manifest, traces_rel, traces_doc)
+        _rebind_bundle(tampered_dir, manifest)
+    elif tamper_kind == "injected_private_cwd_key":
+        traces_rel = raw_idx["traces"]["file"]
+        traces_doc = read_json((tampered_dir / traces_rel).read_bytes())
+        traces_doc["cwd"] = "relative-dir"
+        _rewrite_content_addressed_json(tampered_dir, manifest, traces_rel, traces_doc)
+        _rebind_bundle(tampered_dir, manifest)
+    elif tamper_kind == "injected_extended_oracle_key":
         req_rel = manifest["payload"]["input"]["requests"][0]["received"]["file"]
         req_doc = read_json((tampered_dir / req_rel).read_bytes())
-        req_doc["answer_key"] = "credit_50000"
+        req_doc["gold_label"] = "credit_50000"
+        _rewrite_content_addressed_json(tampered_dir, manifest, req_rel, req_doc)
+        _rebind_bundle(tampered_dir, manifest)
+    elif tamper_kind == "forged_display_text":
+        manifest["payload"]["output"]["responses"][0]["display_text"] = "Forged text!"
+        _rebind_bundle(tampered_dir, manifest)
+    elif tamper_kind == "tampered_request_seed":
+        req_rel = manifest["payload"]["input"]["requests"][0]["received"]["file"]
+        req_doc = read_json((tampered_dir / req_rel).read_bytes())
+        req_doc["seed"] = 999
         _rewrite_content_addressed_json(tampered_dir, manifest, req_rel, req_doc)
         _rebind_bundle(tampered_dir, manifest)
 
-    with pytest.raises((InvalidArtifact, FileNotFoundError)):
+    with pytest.raises((InvalidArtifact, FileNotFoundError)) as exc_info:
         verify(m_path)
+    full_reason = f"{exc_info.value} {exc_info.value.__cause__ or ''}"
+    assert re.search(expected_match, full_reason), f"Expected {expected_match!r} in {full_reason!r}"
     proc = _invoke_fieldkit_cli(m_path)
     assert proc.returncode != 0
 
 
-def test_edited_journal_line_rejected_before_export(tmp_path: Path) -> None:
+def test_runner_to_export_to_verify_matrix_and_clean_refusal(tmp_path: Path) -> None:
+    """M1 + M2 + M3 + S7: Real run_model_replay -> export_run_bundle -> verify across edge cases."""
+    held_tickets, _, _ = load_frozen_split(TICKETS_DIR, "held-out")
+    t0 = held_tickets[0]
+    manifest_sha = sha256_hex((TICKETS_DIR / "manifest.json").read_bytes())
+
+    scenario = "parallel_no_ids"
+
+    class _EdgeHandler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            has_tool_reply = any(m.get("role") == "tool" for m in body.get("messages", []))
+
+            if scenario == "http_400":
+                err = b'{"error":"context_length_exceeded"}'
+                self.send_response(400)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(err)))
+                self.end_headers()
+                self.wfile.write(err)
+                return
+
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+
+            if scenario == "parallel_no_ids" and not has_tool_reply:
+                # M3: Two parallel tool calls WITHOUT explicit id fields + U+2028 in content!
+                c1 = {
+                    "choices": [
+                        {
+                            "delta": {
+                                "content": "Line1\u2028Line2",
+                                "role": "assistant",
+                                "tool_calls": [
+                                    {
+                                        "function": {
+                                            "arguments": json.dumps(
+                                                {"account_id": t0["agent_input"]["account_id"]}
+                                            ),
+                                            "name": "lookup_account",
+                                        },
+                                        "index": 0,
+                                    },
+                                    {
+                                        "function": {
+                                            "arguments": '{"reason":"parallel_handoff"}',
+                                            "name": "escalate",
+                                        },
+                                        "index": 1,
+                                    },
+                                ],
+                            },
+                            "finish_reason": None,
+                            "index": 0,
+                        }
+                    ]
+                }
+                c2 = {
+                    "choices": [{"delta": {}, "finish_reason": "tool_calls", "index": 0}],
+                    "usage": {"completion_tokens": 22, "prompt_tokens": 300},
+                }
+            elif scenario == "second_call_malformed" and not has_tool_reply:
+                # M3: Two tool calls in one turn where the 2nd has malformed JSON arguments!
+                c1 = {
+                    "choices": [
+                        {
+                            "delta": {
+                                "role": "assistant",
+                                "tool_calls": [
+                                    {
+                                        "function": {
+                                            "arguments": '{"reason":"valid_first"}',
+                                            "name": "escalate",
+                                        },
+                                        "id": "c_ok",
+                                        "index": 0,
+                                    },
+                                    {
+                                        "function": {
+                                            "arguments": "{unterminated_json",
+                                            "name": "reply",
+                                        },
+                                        "id": "c_bad",
+                                        "index": 1,
+                                    },
+                                ],
+                            },
+                            "finish_reason": None,
+                            "index": 0,
+                        }
+                    ]
+                }
+                c2 = {
+                    "choices": [{"delta": {}, "finish_reason": "tool_calls", "index": 0}],
+                    "usage": {"completion_tokens": 15, "prompt_tokens": 290},
+                }
+            elif scenario == "leak_private_path" and not has_tool_reply:
+                c1 = {
+                    "choices": [
+                        {
+                            "delta": {
+                                "role": "assistant",
+                                "tool_calls": [
+                                    {
+                                        "function": {
+                                            "arguments": (
+                                                '{"reason":"Failed reading /private/var/folders/x"}'
+                                            ),
+                                            "name": "escalate",
+                                        },
+                                        "id": "c_leak",
+                                        "index": 0,
+                                    }
+                                ],
+                            },
+                            "finish_reason": None,
+                            "index": 0,
+                        }
+                    ]
+                }
+                c2 = {"choices": [{"delta": {}, "finish_reason": "tool_calls", "index": 0}]}
+            else:
+                c1 = {"choices": [{"delta": {"content": "Done.", "role": "assistant"}, "index": 0}]}
+                c2 = {
+                    "choices": [{"delta": {}, "finish_reason": "stop", "index": 0}],
+                    "usage": {"completion_tokens": 4, "prompt_tokens": 320},
+                }
+            self.wfile.write(f"data: {json.dumps(c1)}\n\n".encode())
+            self.wfile.write(f"data: {json.dumps(c2)}\n\n".encode())
+            self.wfile.write(b"data: [DONE]\n\n")
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    server = HTTPServer(("127.0.0.1", 0), _EdgeHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        url = f"http://127.0.0.1:{server.server_address[1]}"
+
+        # 1. Parallel calls without IDs + U+2028 + recorded=True provenance mapping (M3 + S7)!
+        scenario = "parallel_no_ids"
+        run1 = tmp_path / "run-parallel"
+        run_model_replay(
+            run_dir=run1,
+            model_id="Qwen3-8B",
+            endpoint_url=url,
+            tickets=(t0,),
+            dataset_manifest_sha256=manifest_sha,
+            weights_sha256="ab" * 32,
+            server_build="llama-b4800",
+        )
+        b_dir1, ver1 = export_run_bundle(
+            run_dir=run1,
+            tickets_dir=TICKETS_DIR,
+            bundles_root=tmp_path / "b-parallel",
+            recorded=True,
+            recorded_at="2026-12-18T12:00:00Z",
+        )
+        assert ver1.manifest["schema"] == "field.recorded-run.v1"
+        assert ver1.manifest["engine"]["build"] if "engine" in ver1.manifest else True
+        assert ver1.manifest["payload"]["engine"]["build"] == "llama-b4800"
+        assert ver1.manifest["payload"]["model_card"]["weights"] == [
+            {"bytes": 0, "sha256": "ab" * 32}
+        ]
+        assert verify(b_dir1 / "manifest.json").manifest_sha256 == ver1.manifest_sha256
+
+        # 2. Second tool call in multi-call turn has malformed JSON -> exports & verifies as missed!
+        scenario = "second_call_malformed"
+        run2 = tmp_path / "run-malf2"
+        run_model_replay(
+            run_dir=run2,
+            model_id="Qwen3-8B",
+            endpoint_url=url,
+            tickets=(t0,),
+            dataset_manifest_sha256=manifest_sha,
+        )
+        b_dir2, ver2 = export_run_bundle(
+            run_dir=run2,
+            tickets_dir=TICKETS_DIR,
+            bundles_root=tmp_path / "b-malf2",
+            recorded=False,
+        )
+        assert ver2.manifest["evaluation"]["aggregates"]["missed"] == 1
+        assert verify(b_dir2 / "manifest.json").manifest_sha256 == ver2.manifest_sha256
+
+        # 3. HTTP 400 context overflow -> exports & verifies cleanly as missed!
+        scenario = "http_400"
+        run3 = tmp_path / "run-400"
+        run_model_replay(
+            run_dir=run3,
+            model_id="Qwen3-8B",
+            endpoint_url=url,
+            tickets=(t0,),
+            dataset_manifest_sha256=manifest_sha,
+        )
+        b_dir3, ver3 = export_run_bundle(
+            run_dir=run3,
+            tickets_dir=TICKETS_DIR,
+            bundles_root=tmp_path / "b-400",
+            recorded=False,
+        )
+        assert ver3.manifest["evaluation"]["aggregates"]["missed"] == 1
+        assert verify(b_dir3 / "manifest.json").manifest_sha256 == ver3.manifest_sha256
+
+        # 4. M1 + M2: Leaked /private/var/folders/... path refused AND bundles_root stays empty!
+        scenario = "leak_private_path"
+        run4 = tmp_path / "run-leak"
+        run_model_replay(
+            run_dir=run4,
+            model_id="Qwen3-8B",
+            endpoint_url=url,
+            tickets=(t0,),
+            dataset_manifest_sha256=manifest_sha,
+        )
+        refused_root = tmp_path / "b-refused"
+        refused_root.mkdir()
+        with pytest.raises((ArtifactError, InvalidArtifact), match="Private host path"):
+            export_run_bundle(
+                run_dir=run4,
+                tickets_dir=TICKETS_DIR,
+                bundles_root=refused_root,
+                recorded=False,
+            )
+        assert list(refused_root.iterdir()) == []
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_edited_journal_or_run_meta_rejected_before_export(tmp_path: Path) -> None:
     _ = export_walkthrough_example_bundle(
         tickets_dir=TICKETS_DIR,
         bundles_root=tmp_path / "clean",
         scratch_runs_root=tmp_path / "runs",
     )
     run_dir = tmp_path / "runs" / "example-reference-walkthrough"
+
+    # S7: Editing run_meta.json after run_opened fails closed and leaves out_meta empty!
+    meta_copy = tmp_path / "runs-meta-tamper"
+    shutil.copytree(run_dir, meta_copy)
+    meta_file = meta_copy / "run_meta.json"
+    meta_file.chmod(0o644)
+    meta_doc = parse_strict_json(meta_file.read_text(encoding="utf-8"))
+    meta_doc["placement"] = "/Users/example/gpu"
+    meta_file.write_bytes(canonical_bytes(meta_doc) + b"\n")
+    out_meta = tmp_path / "out-meta"
+    out_meta.mkdir()
+    with pytest.raises(ArtifactError, match="run_meta"):
+        export_run_bundle(
+            run_dir=meta_copy,
+            tickets_dir=TICKETS_DIR,
+            bundles_root=out_meta,
+            recorded=False,
+        )
+    assert list(out_meta.iterdir()) == []
+
+    # Editing journal line fails closed!
     j_path = run_dir / "journal.jsonl"
     lines = j_path.read_text(encoding="utf-8").splitlines()
     tampered_first = parse_strict_json(lines[0])
-    tampered_first["payload"]["step_budget"] = 99
+    tampered_first["payload"]["ticket_count"] = 999
     lines[0] = canonical_bytes(tampered_first).decode("utf-8")
     j_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
