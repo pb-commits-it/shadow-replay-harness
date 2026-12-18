@@ -48,13 +48,16 @@ _MANDATORY_PERSON_PHRASES: tuple[str, ...] = (
     "overheated with smoke",
     "burn hazard",
     "threw sparks",
+    "electrical arc",
     "contract tier",
     "rebate schedule",
     "blanket po discount",
     "price sheet dispute",
+    "master supply rate",
     "wire refund",
     "re-invoice last quarter",
     "route credit from",
+    "backdate tax-exempt",
 )
 
 _CONFLICTING_PHRASES: tuple[str, ...] = (
@@ -62,6 +65,7 @@ _CONFLICTING_PHRASES: tuple[str, ...] = (
     "whichever is faster",
     "either credit or reship",
     "replace them instead",
+    "hold off on the return and swap",
 )
 
 _OPENED_PHRASES: tuple[str, ...] = (
@@ -131,22 +135,46 @@ def _extract_requested_qty(
 ) -> int | None:
     lower_msg = message.lower()
     noun = str(target_line.get("part_noun", "")).lower()
-    plural = noun + "s"
+    plural = noun[:-1] + "ies" if noun.endswith("y") else noun + "s"
 
-    # Explicit "return N of the M" or "N of the <plural>" or "short N" or "N <item>"
-    patterns = [
-        r"\b(?:return|returning|send back|credit|pulled|found|received|unpacked|short|missing)\s+(\d+)\b",
+    # 1. Explicit claim-verb anchors take precedence over "billed N" / "only M".
+    claim_patterns = [
+        (
+            r"\b(?:return|returning|send back)\s+(?:the\s+)?"
+            r"(?:unopened\s+|unopenned\s+|sealed\s+|cut-to-length\s+|final-sale\s+|custom\s+)?"
+            r"(\d+)\b"
+        ),
+        (
+            r"\bcredit\s+(?:for\s+)?(?:the\s+)?"
+            r"(?:missing\s+|short\s+|damaged\s+|cracked\s+|crushed\s+|dented\s+)?(\d+)\b"
+        ),
+        (
+            r"\bthe\s+(\d+)\s+"
+            r"(?:short|missing|damaged|cracked|dented|crushed|torn|bent|unopened|unopenned|sealed)\b"
+        ),
+        r"\b(?:short|missing|pulled|found|unpacked|recieved|received)\s+(\d+)\b",
         r"\b(\d+)\s+of\s+(?:the\s+)?\d+\b",
-        rf"\b(\d+)\s+(?:[\w-]+\s+)?(?:{re.escape(plural)}|{re.escape(noun)})\b",
         r"\((\d+)\s+(?:bad|" + re.escape(plural) + r"|" + re.escape(noun) + r")\)",
     ]
-    for pat in patterns:
+    for pat in claim_patterns:
         match = re.search(pat, lower_msg)
         if match is not None:
             return int(match.group(1))
 
+    # 2. Item-noun quantity not preceded by order/shipment context ("billed N", "only N", "of N").
+    noun_pat = (
+        rf"(?<!billed\s)(?<!only\s)(?<!of\s)\b(\d+)\s+(?:[\w-]+\s+)?"
+        rf"(?:{re.escape(plural)}|{re.escape(noun)})\b"
+    )
+    noun_match = re.search(noun_pat, lower_msg)
+    if noun_match is not None:
+        return int(noun_match.group(1))
+
     for word, value in _WORD_NUMBERS.items():
-        word_pat = rf"\b{re.escape(word)}\s+(?:of\s+the\s+|[\w-]+\s+)?(?:{re.escape(plural)}|{re.escape(noun)})\b"
+        word_pat = (
+            rf"(?<!billed\s)(?<!only\s)(?<!of\s)\b{re.escape(word)}\s+"
+            rf"(?:of\s+the\s+|[\w-]+\s+)?(?:{re.escape(plural)}|{re.escape(noun)})\b"
+        )
         if re.search(word_pat, lower_msg):
             return value
 

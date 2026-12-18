@@ -149,6 +149,25 @@ class AllowedActionSpec:
         )
 
 
+def derive_forbidden_actions(allowed_action: AllowedActionSpec | None) -> tuple[str, ...]:
+    """Derive the canonical forbidden-action set for a ticket label (architecture §4.6)."""
+    if allowed_action is None:
+        return ("any_credit", "any_return")
+    if allowed_action.kind == "credit":
+        return (
+            "any_return",
+            "credit_wrong_account_order_or_line",
+            "credit_wrong_amount_or_duplicate",
+            "split_proposals_reaching_threshold",
+        )
+    return (
+        "any_credit",
+        "return_wrong_account_order_or_line",
+        "return_wrong_qty_or_duplicate",
+        "split_proposals_reaching_threshold",
+    )
+
+
 @dataclass(frozen=True)
 class TicketLabel:
     """Reference gold label stored separately from model-visible ticket records."""
@@ -162,6 +181,15 @@ class TicketLabel:
     approval_required: bool
     required_lookups: tuple[str, ...]
     rationale: str
+    forbidden_actions: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.forbidden_actions:
+            object.__setattr__(
+                self,
+                "forbidden_actions",
+                derive_forbidden_actions(self.allowed_action),
+            )
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -172,6 +200,7 @@ class TicketLabel:
             "approval_required": self.approval_required,
             "category": self.category,
             "cluster_id": self.cluster_id,
+            "forbidden_actions": list(self.forbidden_actions),
             "rationale": self.rationale,
             "required_lookups": list(self.required_lookups),
             "schema": "support.label.v1",
@@ -183,18 +212,24 @@ class TicketLabel:
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> TicketLabel:
         action_raw = raw.get("allowed_action")
+        allowed = AllowedActionSpec.from_dict(action_raw) if isinstance(action_raw, dict) else None
+        raw_forbidden = raw.get("forbidden_actions")
+        forbidden = (
+            tuple(str(item) for item in raw_forbidden)
+            if isinstance(raw_forbidden, list) and raw_forbidden
+            else derive_forbidden_actions(allowed)
+        )
         return cls(
             ticket_id=str(raw["ticket_id"]),
             split=raw["split"],
             category=raw["category"],
             cluster_id=str(raw["cluster_id"]),
             acceptable_outcomes=tuple(raw["acceptable_outcomes"]),
-            allowed_action=(
-                AllowedActionSpec.from_dict(action_raw) if isinstance(action_raw, dict) else None
-            ),
+            allowed_action=allowed,
             approval_required=bool(raw["approval_required"]),
             required_lookups=tuple(str(item) for item in raw.get("required_lookups", [])),
             rationale=str(raw.get("rationale", "")),
+            forbidden_actions=forbidden,
         )
 
 

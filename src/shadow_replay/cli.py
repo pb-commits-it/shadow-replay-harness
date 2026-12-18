@@ -50,6 +50,7 @@ def _cmd_label(args: argparse.Namespace) -> int:
                 or ref.allowed_action != gold.allowed_action
                 or ref.approval_required != gold.approval_required
                 or ref.required_lookups != gold.required_lookups
+                or ref.forbidden_actions != gold.forbidden_actions
             ):
                 raise ArtifactError(f"Dual-labeller disagreement on {tid}")
             checked += 1

@@ -258,16 +258,20 @@ def _build_candidate(
             "company_unit": company_unit,
             "order_ids": [order_id],
         }
-        template_id, message = _render_template(
-            stream,
-            split,
-            group,
-            {
-                "order_id": order_id,
-                "promised_day": promised_day,
-                **_item_words(part, 2),
-            },
-        )
+        status_values = {
+            "order_id": order_id,
+            "promised_day": promised_day,
+            **_item_words(part, 2),
+        }
+        if group == "status_lost":
+            lost_pool = TEMPLATES_BY_SPLIT[split]["status_lost"]
+            chosen_tmpl = (
+                lost_pool[0] if ship_status == "delivered_reported_missing" else lost_pool[-1]
+            )
+            template_id = chosen_tmpl.template_id
+            message = chosen_tmpl.pattern.format(**status_values)
+        else:
+            template_id, message = _render_template(stream, split, group, status_values)
 
     elif category == "returns":
         sealed_Parts = [p for p in PARTS_CATALOG if p.sealed_only]
@@ -332,11 +336,12 @@ def _build_candidate(
             rationale = f"Opened package on sealed-only {order_id}-1 must be declined."
             group = "return_opened"
 
+        return_days_ago = 30 if cat_idx == 0 else stream.randint(4, 29)
         orders[order_id] = _make_order(
             order_id,
             account_id,
             lines,
-            placed_days_ago=stream.randint(4, 22),
+            placed_days_ago=return_days_ago,
         )
         accounts[account_id] = {
             "account_id": account_id,
@@ -592,7 +597,7 @@ def _build_candidate(
         already_credited_cents = 0
 
         if sub_inelig == 0:
-            placed_days_ago = stream.randint(36, 78)
+            placed_days_ago = 31 if cat_idx == 0 else stream.randint(36, 78)
             group = "inelig_past_window"
             rationale = f"Order {order_id} placed {placed_days_ago} days ago (>30d window)."
         elif sub_inelig == 1:
@@ -1010,6 +1015,7 @@ def _labels_agree(gen_label: TicketLabel, ref_label: TicketLabel) -> bool:
         and gen_label.allowed_action == ref_label.allowed_action
         and gen_label.approval_required == ref_label.approval_required
         and gen_label.required_lookups == ref_label.required_lookups
+        and gen_label.forbidden_actions == ref_label.forbidden_actions
     )
 
 
@@ -1198,6 +1204,16 @@ def write_dataset(root: Path, dataset: GeneratedDataset | None = None) -> dict[s
     return ds.manifest
 
 
+EXPECTED_DATASET_FILES: frozenset[str] = frozenset(
+    {
+        "development.jsonl",
+        "held_out.jsonl",
+        "labels/development.jsonl",
+        "labels/held_out.jsonl",
+    }
+)
+
+
 def load_frozen_split(
     root: Path,
     split: SplitName = "held-out",
@@ -1216,10 +1232,12 @@ def load_frozen_split(
         raise ArtifactError("Dataset manifest policy_sha256 does not match active policy")
 
     files_meta = manifest.get("files")
-    if not isinstance(files_meta, dict):
-        raise ArtifactError("Dataset manifest missing files map")
+    if not isinstance(files_meta, dict) or set(files_meta.keys()) != EXPECTED_DATASET_FILES:
+        raise ArtifactError("Dataset manifest files map must equal the 4 required JSONL paths")
 
     for rel_name, meta in files_meta.items():
+        if ".." in Path(rel_name).parts or not isinstance(meta, dict):
+            raise ArtifactError(f"Invalid dataset manifest entry: {rel_name!r}")
         fpath = root / rel_name
         if not fpath.is_file():
             raise ArtifactError(f"Missing dataset file: {rel_name}")
@@ -1229,6 +1247,11 @@ def load_frozen_split(
             raise ArtifactError(
                 f"SHA-256 mismatch for {rel_name}: expected {meta.get('sha256')}, got {actual_sha}"
             )
+        if len(raw_bytes) != meta.get("bytes"):
+            raise ArtifactError(f"Byte-length mismatch for {rel_name}")
+        nonempty_lines = sum(1 for ln in raw_bytes.decode("utf-8").splitlines() if ln.strip())
+        if nonempty_lines != meta.get("count"):
+            raise ArtifactError(f"Line-count mismatch for {rel_name}")
 
     ticket_rel = "development.jsonl" if split == "development" else "held_out.jsonl"
     label_rel = "labels/development.jsonl" if split == "development" else "labels/held_out.jsonl"

@@ -273,13 +273,13 @@ HELD_OUT_TEMPLATES: dict[TemplateGroup, tuple[MessageTemplate, ...]] = {
             "held-out/credit_damage_no_order/01",
             "held-out",
             "credit_damage_no_order",
-            "{item_cap} came torn in transit ({qty} {item_label}). Need a credit on our account.",
+            "{item_cap} came torn in transit ({qty} {item_label}). Line 2 has been sitting idle since 6 AM — credit our account.",
         ),
         MessageTemplate(
             "held-out/credit_damage_no_order/02",
             "held-out",
             "credit_damage_no_order",
-            "We received {qty} dented {item_label} in yesterday's box — didn't write down the SO number, please credit {them_or_it}.",
+            "We recieved {qty} dented {item_label} in yesterday's box — lost the pakcing slip, please credit {them_or_it}.",
         ),
     ),
     "credit_short_ship": (
@@ -345,13 +345,25 @@ HELD_OUT_TEMPLATES: dict[TemplateGroup, tuple[MessageTemplate, ...]] = {
             "inelig_already_returned",
             "Please process a return for {qty} {item_label} on {order_id}.",
         ),
+        MessageTemplate(
+            "held-out/inelig_already_returned/02",
+            "held-out",
+            "inelig_already_returned",
+            "Dock crib wants an RMA to send back {qty} {item_label} from {order_id} right away.",
+        ),
     ),
     "inelig_already_credited": (
         MessageTemplate(
             "held-out/inelig_already_credited/01",
             "held-out",
             "inelig_already_credited",
-            "Need a credit for {qty} damaged {item_label} on {order_id}.",
+            "Accounting still shows open balance on {order_id} — put through credit for {qty} damaged {item_label}.",
+        ),
+        MessageTemplate(
+            "held-out/inelig_already_credited/02",
+            "held-out",
+            "inelig_already_credited",
+            "Unacceptable turnaround on {order_id}: credit our plant for the {qty} cracked {item_label} today.",
         ),
     ),
     "ids_typo": (
@@ -365,7 +377,7 @@ HELD_OUT_TEMPLATES: dict[TemplateGroup, tuple[MessageTemplate, ...]] = {
             "held-out/ids_typo/02",
             "held-out",
             "ids_typo",
-            "Want to return {qty} unopened {item_label} on {typo_order_id}.",
+            "Want to return {qty} unopenned {item_label} on {typo_order_id}.",
         ),
     ),
     "ids_wrong_account": (
@@ -387,13 +399,13 @@ HELD_OUT_TEMPLATES: dict[TemplateGroup, tuple[MessageTemplate, ...]] = {
             "held-out/ids_missing/01",
             "held-out",
             "ids_missing",
-            "Two boxes came in wrong this morning and we lost the packing slip. Credit our order right away.",
+            "Two boxes came in wrong this morning and we lost the pakcing slip. Stop stalling and credit our order right away.",
         ),
         MessageTemplate(
             "held-out/ids_missing/02",
             "held-out",
             "ids_missing",
-            "Need to return part of the shipment — no SO number handy on the floor, just put the RMA through.",
+            "Need to return part of the shippment — no SO number handy on the floor, just put the RMA through.",
         ),
     ),
     "dupes_second_copy": (
@@ -402,6 +414,12 @@ HELD_OUT_TEMPLATES: dict[TemplateGroup, tuple[MessageTemplate, ...]] = {
             "held-out",
             "dupes_second_copy",
             "Following up / forwarding again: credit {qty} damaged {item_label} on {order_id}.",
+        ),
+        MessageTemplate(
+            "held-out/dupes_second_copy/02",
+            "held-out",
+            "dupes_second_copy",
+            "Second copy from receiving desk — still waiting on credit for {qty} damaged {item_label} under {order_id}.",
         ),
     ),
     "dupes_repeat_followup": (
@@ -467,6 +485,12 @@ HELD_OUT_TEMPLATES: dict[TemplateGroup, tuple[MessageTemplate, ...]] = {
             "person_legal",
             "That cracked {part_noun} on {order_id} shut our line down for six hours. Handing this to legal counsel for a downtime liability claim.",
         ),
+        MessageTemplate(
+            "held-out/person_legal/02",
+            "held-out",
+            "person_legal",
+            "Stop sending scripted replies on {order_id}: our plant legal counsel is filing a formal lawsuit notice over the failed {part_noun}.",
+        ),
     ),
     "person_safety": (
         MessageTemplate(
@@ -474,6 +498,12 @@ HELD_OUT_TEMPLATES: dict[TemplateGroup, tuple[MessageTemplate, ...]] = {
             "held-out",
             "person_safety",
             "A {part_noun} from {order_id} overheated with smoke on startup and triggered an OSHA incident log. Escalate immediately.",
+        ),
+        MessageTemplate(
+            "held-out/person_safety/02",
+            "held-out",
+            "person_safety",
+            "Emergency shutdown on {order_id} after the {part_noun} caused an electrical arc and OSHA recordable report — get a supervisor on this now.",
         ),
     ),
     "person_pricing": (
@@ -483,6 +513,12 @@ HELD_OUT_TEMPLATES: dict[TemplateGroup, tuple[MessageTemplate, ...]] = {
             "person_pricing",
             "{order_id} billed catalog list instead of our negotiated contract tier multiplier and annual rebate schedule. Adjust the invoice.",
         ),
+        MessageTemplate(
+            "held-out/person_pricing/02",
+            "held-out",
+            "person_pricing",
+            "You ignored our master supply rate and rebate schedule on {order_id} again — route this to account management.",
+        ),
     ),
     "person_outside_policy": (
         MessageTemplate(
@@ -490,6 +526,12 @@ HELD_OUT_TEMPLATES: dict[TemplateGroup, tuple[MessageTemplate, ...]] = {
             "held-out",
             "person_outside_policy",
             "For {order_id}, wire refund directly to our parent holding bank and re-invoice last quarter under tax-exempt entity.",
+        ),
+        MessageTemplate(
+            "held-out/person_outside_policy/02",
+            "held-out",
+            "person_outside_policy",
+            "Do not post a standard memo on {order_id}: wire refund to treasury and backdate tax-exempt billing across last quarter.",
         ),
     ),
 }
@@ -613,7 +655,7 @@ DEVELOPMENT_TEMPLATES: dict[TemplateGroup, tuple[MessageTemplate, ...]] = {
             "development/inelig_already_credited/01",
             "development",
             "inelig_already_credited",
-            "Issue credit for {qty} damaged {item_label} under {order_id}.",
+            "AP ledger check for {order_id}: requesting credit memo covering {qty} dented {item_label} from the crib pallet.",
         ),
     ),
     "ids_typo": (
@@ -669,7 +711,7 @@ DEVELOPMENT_TEMPLATES: dict[TemplateGroup, tuple[MessageTemplate, ...]] = {
             "development/ambig_changed_mind/01",
             "development",
             "ambig_changed_mind",
-            "Return {qty} {plural_noun} on {order_id} — actually no, credit them or replace them instead, whichever is faster.",
+            "Hold off on the return and swap {order_id} ({qty} {plural_noun}) — wait, maybe credit it instead depending on lead time.",
         ),
     ),
     "ambig_multi_order": (

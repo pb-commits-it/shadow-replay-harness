@@ -48,8 +48,10 @@ extend-exclude = ["python/fieldkit", "scripts"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
-ignore = ["E501"]
 allowed-confusables = ["×", "—", "–"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/shadow_replay/tickets/templates.py" = ["E501"]
 
 [tool.mypy]
 strict = true
