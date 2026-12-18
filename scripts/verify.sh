@@ -13,5 +13,10 @@ uv run --locked shadow-replay label --check
 uv run --locked shadow-replay controls --check
 uv run --locked shadow-replay verify
 uv run --locked shadow-replay compare --check
+if [ ! -d node_modules ]; then
+  npm ci --ignore-scripts --no-audit --no-fund
+fi
+npm run check
+rm -rf dist web/public .build
 uv build --no-sources
 rm -rf dist

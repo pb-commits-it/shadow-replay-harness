@@ -96,10 +96,16 @@
           }
         },
         {
-          "run": "scripts/setup.sh python"
+          "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+          "with": {
+            "node-version-file": ".node-version"
+          }
         },
         {
-          "run": "uv run --locked ruff check ."
+          "run": "scripts/setup.sh fullstack"
+        },
+        {
+          "run": "uv run --locked ruff check .\nnpm run lint"
         }
       ]
     },
@@ -122,10 +128,16 @@
           }
         },
         {
-          "run": "scripts/setup.sh python"
+          "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+          "with": {
+            "node-version-file": ".node-version"
+          }
         },
         {
-          "run": "uv run --locked mypy"
+          "run": "scripts/setup.sh fullstack"
+        },
+        {
+          "run": "uv run --locked mypy\nnpm run typecheck"
         }
       ]
     },
@@ -148,7 +160,13 @@
           }
         },
         {
-          "run": "mkdir -p \"$RUNNER_TEMP/isolated\"\ngit clone --no-local . \"$RUNNER_TEMP/isolated/shadow-replay-harness\"\ncd \"$RUNNER_TEMP/isolated/shadow-replay-harness\"\nscripts/setup.sh python\nscripts/verify.sh"
+          "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+          "with": {
+            "node-version-file": ".node-version"
+          }
+        },
+        {
+          "run": "mkdir -p \"$RUNNER_TEMP/isolated\"\ngit clone --no-local . \"$RUNNER_TEMP/isolated/shadow-replay-harness\"\ncd \"$RUNNER_TEMP/isolated/shadow-replay-harness\"\nscripts/setup.sh fullstack\nscripts/verify.sh"
         }
       ]
     },
@@ -165,6 +183,15 @@
         },
         {
           "run": "test \"${{ needs.python-tests.result }}\" = success && test \"${{ needs.clean-clone.result }}\" = success"
+        },
+        {
+          "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+          "with": {
+            "node-version-file": ".node-version"
+          }
+        },
+        {
+          "run": "npm ci --ignore-scripts --no-audit --no-fund\nnpm run test"
         }
       ],
       "needs": [
@@ -192,10 +219,16 @@
           }
         },
         {
-          "run": "scripts/setup.sh python"
+          "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+          "with": {
+            "node-version-file": ".node-version"
+          }
         },
         {
-          "run": "uv build --no-sources"
+          "run": "scripts/setup.sh fullstack"
+        },
+        {
+          "run": "uv build --no-sources\nnpm run build"
         }
       ]
     },

@@ -1,0 +1,223 @@
+{
+  "source": "pb-commits-it/field-kit",
+  "package": "@field-kit/design",
+  "commit": "4c93048830f04846f525746f1b6e765e60431bca",
+  "entries": [
+    {
+      "path": "web/vendor/field-kit-design/README.md",
+      "sha256": "6479dffe0e6916fdbdc57ac62d63fe71b2675badc7606fb42ce380b41843ff7d"
+    },
+    {
+      "path": "web/vendor/field-kit-design/css/base.css",
+      "sha256": "6dcac46163437af30562ce8308149c0b3502244b72d93987539551be071c04d6"
+    },
+    {
+      "path": "web/vendor/field-kit-design/css/fonts.css",
+      "sha256": "2605fcd6eaf2933e4210098e8f83846ac02ed1e9ec71ca366cba77098f8d8cdd"
+    },
+    {
+      "path": "web/vendor/field-kit-design/css/hub-bar.css",
+      "sha256": "47e9b407b1e7377c0017f4abf3824ee26ddd3d47c5eb1334ce3b3cee873d3398"
+    },
+    {
+      "path": "web/vendor/field-kit-design/css/index.css",
+      "sha256": "c0e601ce4ca0aa1c1790a6b114518641728cfd7c853cb7dd78737a7f61cd12d7"
+    },
+    {
+      "path": "web/vendor/field-kit-design/css/plate.css",
+      "sha256": "475a76766d72a835e00b8c140bb5c85416a57148e161bf7f1e123893a34b5904"
+    },
+    {
+      "path": "web/vendor/field-kit-design/css/tokens.css",
+      "sha256": "67508431063f7220b96685b5afbbf6ec84a2d0baf7901d99b77401c5b214b927"
+    },
+    {
+      "path": "web/vendor/field-kit-design/dist/clients.d.ts",
+      "sha256": "3821abe5d845916b45e5a59e1c885c6a749366765919317292ed7b6b546b6204"
+    },
+    {
+      "path": "web/vendor/field-kit-design/dist/clients.js",
+      "sha256": "ccb8d79eaa8cc41ce398f47a6025a7e584648add1b4bb60a0350eee6b2495909"
+    },
+    {
+      "path": "web/vendor/field-kit-design/dist/contrast.d.ts",
+      "sha256": "64268e09a284f344045041734420169299cccb2386788f3c8ee7d6aa4b4bc45e"
+    },
+    {
+      "path": "web/vendor/field-kit-design/dist/contrast.js",
+      "sha256": "9533d1f5c32ae48a5692002c501053c902ecb47d0df928bb2583e9142fe6a028"
+    },
+    {
+      "path": "web/vendor/field-kit-design/dist/html.d.ts",
+      "sha256": "865faadbea9a2ef6ebf75078862a5aa9126719febbd98cff4ca39512b2810b21"
+    },
+    {
+      "path": "web/vendor/field-kit-design/dist/html.js",
+      "sha256": "c7ed4bb86029e31b721cac6b1ad42618fc77d9f7c9bc8d50803dd13d9f47ee7b"
+    },
+    {
+      "path": "web/vendor/field-kit-design/dist/hub-bar.d.ts",
+      "sha256": "c083366f8347c192a6036b856cfd0d4d8e85a5bba03ce76f0e90e308b59dd948"
+    },
+    {
+      "path": "web/vendor/field-kit-design/dist/hub-bar.js",
+      "sha256": "0d2ea5e96239251f2316fb2a46bceec1ca55dea77e606069f919ecc02cd2f502"
+    },
+    {
+      "path": "web/vendor/field-kit-design/dist/index.d.ts",
+      "sha256": "29bb278f86c081f85556e3bdca9bb9c1f3de3ea477eda7a7170f1a75332a1bdd"
+    },
+    {
+      "path": "web/vendor/field-kit-design/dist/index.js",
+      "sha256": "a0eefaba6695a9966a131889785d3bcdf2725a00d54c866adc2bc88316085bca"
+    },
+    {
+      "path": "web/vendor/field-kit-design/dist/marks.d.ts",
+      "sha256": "46f9366554299cbf31d1f452c63f59377c9abcd9b1d3f31fdc83e9d9ad7bedf7"
+    },
+    {
+      "path": "web/vendor/field-kit-design/dist/marks.js",
+      "sha256": "b674ad92e9421e0a9493bbb5651c85bea000e1c1553a9d85bd14996244a1dab1"
+    },
+    {
+      "path": "web/vendor/field-kit-design/dist/plate.d.ts",
+      "sha256": "7f2ed7d898e343c0c89d7b7b0165bff16b36bc31d7354a057feffd14aeb74cca"
+    },
+    {
+      "path": "web/vendor/field-kit-design/dist/plate.js",
+      "sha256": "17dfa98e2f14cf434924b83ea8cc45cefedf3a6fba25935b94dbb650cd49d1ab"
+    },
+    {
+      "path": "web/vendor/field-kit-design/dist/tokens.d.ts",
+      "sha256": "f5c4ffa873224b923edf24647f9f63f49559f1f49a408b8275d4a32f6ff0e70a"
+    },
+    {
+      "path": "web/vendor/field-kit-design/dist/tokens.js",
+      "sha256": "de280934f78fa400bf8617303bbf86f4015b1599f54de067d431bea2faa420c6"
+    },
+    {
+      "path": "web/vendor/field-kit-design/dist/wordmarks.d.ts",
+      "sha256": "cd02307814c9ce06795240985675a83bb45cb2981a4f9fe8e838feef867611e6"
+    },
+    {
+      "path": "web/vendor/field-kit-design/dist/wordmarks.js",
+      "sha256": "00cb48a0a622eed82e290653f27595f221421474991a4dc7a4622440091c68b1"
+    },
+    {
+      "path": "web/vendor/field-kit-design/fonts/SOURCES.json",
+      "sha256": "6393bd80460b3d9b6300174056cbe883a28092d52656f6161666690f2a27ce23"
+    },
+    {
+      "path": "web/vendor/field-kit-design/fonts/barlow-400.woff2",
+      "sha256": "2775224081e1aff06b38684adad3a2c11ae8909ef343dba80979f3276595d778"
+    },
+    {
+      "path": "web/vendor/field-kit-design/fonts/barlow-600.woff2",
+      "sha256": "960c451c0d8a7b67e844e3d7814c54eaaf6b9de660fc3f7faebbb5b4112ee2aa"
+    },
+    {
+      "path": "web/vendor/field-kit-design/fonts/big-shoulders-display-var.woff2",
+      "sha256": "945c1fede695469897c16591571bc0b9f7e9a782ead2ea40ce718138eea6181e"
+    },
+    {
+      "path": "web/vendor/field-kit-design/fonts/instrument-sans-var.woff2",
+      "sha256": "0a9f38d35bcc3e9474dea404a348036bad363587da68de3f9420481a988a2cdf"
+    },
+    {
+      "path": "web/vendor/field-kit-design/fonts/licenses/barlow-OFL.txt",
+      "sha256": "dc222edc0ddeb1f8e1709e284ee49c983e65628f9832c2562283f68e06ddab4c"
+    },
+    {
+      "path": "web/vendor/field-kit-design/fonts/licenses/big-shoulders-display-OFL.txt",
+      "sha256": "036b4cfa9fad2b7ee51c26e9a653f333ab8a539847eb2762013e3fb33fe03b72"
+    },
+    {
+      "path": "web/vendor/field-kit-design/fonts/licenses/instrument-sans-OFL.txt",
+      "sha256": "3b289d434c03fcb46ec75bc9a5abceada1e99a6131ec7cec6c53439a10dbb12a"
+    },
+    {
+      "path": "web/vendor/field-kit-design/fonts/licenses/martian-mono-OFL.txt",
+      "sha256": "8fcb875f09178699a745ce44e4f3a2132a4364e4637816a519cdc3625ba9fc3d"
+    },
+    {
+      "path": "web/vendor/field-kit-design/fonts/martian-mono-var.woff2",
+      "sha256": "386c3d64a79ebaf92ac171cb060a3f1845fbe5c411c55a1b606ff0851b515c0f"
+    },
+    {
+      "path": "web/vendor/field-kit-design/package.json",
+      "sha256": "24f6adc849feb36d041f7f0f64c79fc2efe39f33c23ce36fb8406f574549ba46"
+    },
+    {
+      "path": "web/vendor/field-kit-design/svg/a-logo.svg",
+      "sha256": "29a39aa501a3f58892ebe2762bcfdb70c0f87641d21ad8e9d7d74fb8c22f32c2"
+    },
+    {
+      "path": "web/vendor/field-kit-design/svg/a-mark.svg",
+      "sha256": "f7f6235a5319a378bd1207ebb3bae457dc94e16f5e8cd0f157e9e353afb9f59f"
+    },
+    {
+      "path": "web/vendor/field-kit-design/svg/b-logo.svg",
+      "sha256": "c0389cdf73b9e19ac10af7dfef325c8492bd9efd75e67ce0e8c30ebaea249546"
+    },
+    {
+      "path": "web/vendor/field-kit-design/svg/b-mark.svg",
+      "sha256": "e9e3e49b3d3d979e8cde1f3cc4cc73d0665a1f8cdf59065fe08afe770db521c5"
+    },
+    {
+      "path": "web/vendor/field-kit-design/svg/c-logo.svg",
+      "sha256": "99f63d3c2ee6c158bf273ab5f0e7bf86178c969b146e74b868b3cc5f0e33250f"
+    },
+    {
+      "path": "web/vendor/field-kit-design/svg/c-mark.svg",
+      "sha256": "8bf7fc591b8d31e5fe572199f2e9809934a87446eea07f476c863fce5e9a0f6a"
+    },
+    {
+      "path": "web/vendor/field-kit-design/svg/d-logo.svg",
+      "sha256": "627d7cfb2497eb6c8235df312fd3c3a18b8a2d020603f727660440c3fbe0f8d7"
+    },
+    {
+      "path": "web/vendor/field-kit-design/svg/d-mark.svg",
+      "sha256": "796219c3b411342f345867e13c285daa355452aef70511a62b2ecd3cbe4f87e6"
+    },
+    {
+      "path": "web/vendor/field-kit-design/svg/e-logo.svg",
+      "sha256": "a6b47491c3980347fe688cb9e1d0f6b733b2571ef44289910edbeeabcc918b1b"
+    },
+    {
+      "path": "web/vendor/field-kit-design/svg/e-mark.svg",
+      "sha256": "93094a581f98b4ac18633ecfc3fbf0612c9b5c5dd8d30ced777afa480abe1355"
+    },
+    {
+      "path": "web/vendor/field-kit-design/svg/field-favicon.svg",
+      "sha256": "a7d7a99b66a068bc87c218a613c6ec512c482ffd973c615634b919dd971145b0"
+    },
+    {
+      "path": "web/vendor/field-kit-design/svg/field-logo-on-ink.svg",
+      "sha256": "d79058bdd9f217b89417bbaf29b8b815e20bd994dc685089785ad56839faec1e"
+    },
+    {
+      "path": "web/vendor/field-kit-design/svg/field-logo.svg",
+      "sha256": "27d0f5ee2388cd21ebe5da68afff7693d6a2cb58405335e6628834e81d2ffac3"
+    },
+    {
+      "path": "web/vendor/field-kit-design/svg/field-mark-on-ink.svg",
+      "sha256": "0db67d98e7a9e761cc9ef9f385fb601033087b2aae209a75f03346cf339d0eda"
+    },
+    {
+      "path": "web/vendor/field-kit-design/svg/field-mark-one-colour.svg",
+      "sha256": "db2870f08e98dde6ad0763e35c2cf73fc18e95bf645e5e98736b4a99d3625eae"
+    },
+    {
+      "path": "web/vendor/field-kit-design/svg/field-mark.svg",
+      "sha256": "e90fb4a4a95c4e176fca06fa05bb6ecb0ccb431bc0f1cd1a637684d1b56cd007"
+    },
+    {
+      "path": "web/vendor/field-kit-design/svg/field-wordmark.svg",
+      "sha256": "9a9b8b9ce7e9a213e58d05a8419b30552d979b52ed0f6b6b488f5722d45cd430"
+    },
+    {
+      "path": "web/vendor/field-kit-design/tokens/tokens.json",
+      "sha256": "7523406eb6a31d7f32cc4caa8eb3801a3f8ea91af2756039639304621feeaef4"
+    }
+  ]
+}

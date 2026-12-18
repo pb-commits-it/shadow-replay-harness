@@ -2,8 +2,9 @@
 .venv/
 .toolchain/
 node_modules/
-.build/
-dist/
+/.build/
+/dist/
+web/public/
 __pycache__/
 *.py[cod]
 .pytest_cache/

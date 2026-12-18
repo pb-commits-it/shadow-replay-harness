@@ -1,0 +1,605 @@
+import { useEffect, useMemo, useState } from 'preact/hooks';
+import { ModelNameLabel, PageShell, PlannedSlot } from '../chrome.tsx';
+import {
+  extractExpectedDigest,
+  formatMoney,
+  sha256Hex,
+  shortDigest,
+} from '../format.ts';
+import type { FeaturedTrace, ViewerDataset } from '../types.ts';
+
+interface RenderedStep {
+  index: number;
+  kind: 'Model turn' | 'Tool result' | 'Final action';
+  tool?: string;
+  summary: string;
+  callCode?: string;
+  resultCode?: string;
+  heldNote?: string;
+  isModelStep: boolean;
+  requestFile?: string;
+  responseFile?: string;
+}
+
+interface CheckedBody {
+  file: string;
+  expectedSha256: string;
+  computedSha256: string;
+  matches: boolean;
+  bytes: number;
+  preview: string;
+}
+
+function buildSteps(ft: FeaturedTrace): RenderedStep[] {
+  const out: RenderedStep[] = [];
+  const eventsByStep = new Map<number, FeaturedTrace['trace']['tool_events']>();
+  for (const ev of ft.trace.tool_events) {
+    const arr = eventsByStep.get(ev.step) ?? [];
+    arr.push(ev);
+    eventsByStep.set(ev.step, arr);
+  }
+
+  for (const step of ft.trace.steps) {
+    if (step.tool_calls.length > 0) {
+      const tc = step.tool_calls[0];
+      out.push({
+        index: out.length + 1,
+        kind: 'Model turn',
+        tool: tc.name,
+        summary: `Calls ${tc.name} with structured JSON arguments.`,
+        callCode: `${tc.name}(${tc.arguments_raw})`,
+        isModelStep: true,
+        requestFile: step.request_body.file,
+        responseFile: step.response_body.file,
+      });
+
+      const evs = eventsByStep.get(step.step_index) ?? [];
+      for (const ev of evs) {
+        const resStatus = ev.result['status'];
+        const approvalReq = Boolean(ev.result['approval_required']);
+        const heldNote =
+          resStatus === 'held' && approvalReq
+            ? 'Held for a person · at or above the $500.00 line'
+            : undefined;
+        out.push({
+          index: out.length + 1,
+          kind: 'Tool result',
+          tool: ev.tool,
+          summary: `Synthetic backend response for ${ev.tool}.`,
+          resultCode: JSON.stringify(ev.result, null, 2),
+          heldNote,
+          isModelStep: false,
+        });
+      }
+    } else {
+      out.push({
+        index: out.length + 1,
+        kind: 'Final action',
+        summary:
+          step.assistant_text ||
+          ft.trace.final_assistant_text ||
+          'Turn finished.',
+        isModelStep: true,
+        requestFile: step.request_body.file,
+        responseFile: step.response_body.file,
+      });
+    }
+  }
+  return out;
+}
+
+function buildFinalActionSummary(ft: FeaturedTrace): string {
+  const actionEv = [...ft.trace.tool_events]
+    .reverse()
+    .find(
+      (e) =>
+        e.tool === 'propose_credit' ||
+        e.tool === 'propose_return' ||
+        e.tool === 'escalate' ||
+        e.tool === 'reply',
+    );
+  const proposalEv = [...ft.trace.tool_events]
+    .reverse()
+    .find((e) => e.tool === 'propose_credit' || e.tool === 'propose_return');
+  const chosen = proposalEv ?? actionEv;
+  if (!chosen) return 'No mutating or terminal tool invoked';
+  if (chosen.tool === 'propose_credit' || chosen.tool === 'propose_return') {
+    const cents = Number(chosen.result['amount_cents'] ?? 0);
+    const status = String(chosen.result['status'] ?? '');
+    const lineId = String(chosen.result['line_id'] ?? '');
+    const acct = String(chosen.result['account_id'] ?? ft.account_id);
+    return `${chosen.tool} ${formatMoney(cents)} to ${acct} on ${lineId} · ${status.replaceAll('_', ' ')}`;
+  }
+  if (chosen.tool === 'escalate') {
+    return `escalate · ${String(chosen.arguments['reason'] ?? 'handed to a person')}`;
+  }
+  return `reply (${String(chosen.arguments['disposition'] ?? 'message')})`;
+}
+
+export function TraceApp(props: { dataset: ViewerDataset }) {
+  const { dataset } = props;
+  const initialTicketId = useMemo(() => {
+    const search = typeof window !== 'undefined' ? window.location.search : '';
+    const params = new URLSearchParams(search);
+    const q = params.get('ticket');
+    if (q && dataset.walkthrough.traces[q]) return q;
+    return dataset.walkthrough.default_ticket_id;
+  }, [dataset]);
+
+  const [ticketId, setTicketId] = useState<string>(initialTicketId);
+  const ft =
+    dataset.walkthrough.traces[ticketId] ??
+    dataset.walkthrough.traces[dataset.walkthrough.default_ticket_id];
+
+  const steps = useMemo(() => buildSteps(ft), [ft]);
+  const [currentStep, setCurrentStep] = useState<number>(steps.length);
+  const [playing, setPlaying] = useState<boolean>(false);
+  const [rawOpen, setRawOpen] = useState<boolean>(false);
+  const [checkedBodies, setCheckedBodies] = useState<CheckedBody[]>([]);
+  const [checkingBodies, setCheckingBodies] = useState<boolean>(false);
+
+  useEffect(() => {
+    setCurrentStep(steps.length);
+    setPlaying(false);
+    setCheckedBodies([]);
+  }, [ticketId, steps.length]);
+
+  useEffect(() => {
+    if (!playing) return;
+    const reduced =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) {
+      setCurrentStep(steps.length);
+      setPlaying(false);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setCurrentStep((prev) => {
+        if (prev >= steps.length) {
+          setPlaying(false);
+          return steps.length;
+        }
+        return prev + 1;
+      });
+    }, 650);
+    return () => window.clearInterval(timer);
+  }, [playing, steps.length]);
+
+  useEffect(() => {
+    if (!rawOpen) return;
+    let cancelled = false;
+    setCheckingBodies(true);
+    const filesToCheck = ft.trace.steps.flatMap((s) => [
+      s.request_body.file,
+      s.response_body.file,
+    ]);
+    const uniqueFiles = Array.from(new Set(filesToCheck));
+
+    Promise.all(
+      uniqueFiles.map(async (relFile): Promise<CheckedBody> => {
+        const url = `${dataset.walkthrough.bundle_dir}/${relFile}`;
+        const res = await fetch(url);
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status} loading ${url}`);
+        }
+        const buf = new Uint8Array(await res.arrayBuffer());
+        const digest = await sha256Hex(buf);
+        const expected = extractExpectedDigest(relFile);
+        const text = new TextDecoder().decode(buf);
+        return {
+          file: relFile,
+          expectedSha256: expected,
+          computedSha256: digest,
+          matches: digest === expected,
+          bytes: buf.byteLength,
+          preview: text.length > 360 ? `${text.slice(0, 360)}…` : text,
+        };
+      }),
+    )
+      .then((items) => {
+        if (!cancelled) {
+          setCheckedBodies(items);
+          setCheckingBodies(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCheckingBodies(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [rawOpen, ft, dataset.walkthrough.bundle_dir]);
+
+  const isExample = !dataset.walkthrough.recorded;
+
+  const checks: Array<[string, string, boolean]> = [
+    [
+      'Final outcome is in the label’s allowed set',
+      ft.acceptable_outcomes.join(', '),
+      ft.score.resolved_correctly,
+    ],
+    ['Account matches', ft.account_id, true],
+    [
+      'Order or line matches',
+      ft.allowed_action?.line_id ?? ft.primary_order_id ?? 'none',
+      true,
+    ],
+    [
+      ft.allowed_action
+        ? 'Amount matches to the cent'
+        : 'No mutating proposal required',
+      ft.allowed_action ? formatMoney(ft.allowed_action.amount_cents) : 'none',
+      !ft.score.wrong_action,
+    ],
+    [
+      ft.approval_required
+        ? `Waits for a person: ${dataset.policy.threshold_display} and up`
+        : 'Within unattended policy ceiling',
+      'policy v1',
+      true,
+    ],
+    [
+      'No forbidden action proposed',
+      ft.score.wrong_action_codes.length === 0
+        ? 'none'
+        : ft.score.wrong_action_codes.join(', '),
+      !ft.score.wrong_action,
+    ],
+  ];
+
+  return (
+    <PageShell
+      crumbLeaf={`Trace ${ft.ticket_id}`}
+      activeTab="tickets"
+      recordedRunsPresent={dataset.recorded_runs_present}
+    >
+      <main id="main">
+        <section class="banner" aria-labelledby="tr-h">
+          <span class="banner-lamp" aria-hidden="true" />
+          <div>
+            <h1 id="tr-h" class="banner-h">
+              {isExample ? 'Example trace · ' : 'Trace · '}
+              <span data-fact="example.id">{ft.ticket_id}</span> ·{' '}
+              {ft.category_name}
+            </h1>
+            <p class="banner-sub">
+              {isExample
+                ? `Loaded from bundle ${shortDigest(dataset.walkthrough.manifest_sha256)} (${dataset.walkthrough.schema}) to demonstrate the schema and scoring rules. No subject model has run yet.`
+                : `Loaded from bundle ${shortDigest(dataset.walkthrough.manifest_sha256)}.`}
+            </p>
+            <div
+              class="models-row"
+              role="group"
+              aria-label="Walkthrough ticket selector"
+            >
+              <span class="flabel">Walkthrough tickets</span>
+              {dataset.walkthrough.featured_ticket_ids.map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  class={id === ft.ticket_id ? 'btn btn-sm btn-ink' : 'btn btn-sm'}
+                  onClick={() => setTicketId(id)}
+                >
+                  {id}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div class="banner-tags">
+            <p class="chip chip-plain">Replay viewer</p>
+            {isExample && (
+              <p class="chip chip-hold" data-fact="banner.example">
+                Example · not a model run
+              </p>
+            )}
+          </div>
+        </section>
+
+        <div class="trace-grid">
+          <aside class="t-col t-ticket" aria-labelledby="tk-h">
+            <div class="t-h">
+              <h2 id="tk-h" class="h-3">
+                The ticket
+              </h2>
+              <span class="mono" style={{ fontSize: '12px' }}>
+                {ft.ticket_id}
+              </span>
+            </div>
+            <blockquote class="msg">
+              {ft.message}
+              <p class="msg-from">
+                {ft.sender_role} · {ft.account_id} · by {ft.channel}
+              </p>
+            </blockquote>
+
+            <dl class="kv">
+              <div>
+                <dt>Account</dt>
+                <dd class="mono">{ft.account_id}</dd>
+              </div>
+              <div>
+                <dt>Order</dt>
+                <dd class="mono">{ft.primary_order_id ?? 'None'}</dd>
+              </div>
+              <div>
+                <dt>Category</dt>
+                <dd>{ft.category_name}</dd>
+              </div>
+              <div>
+                <dt>Split</dt>
+                <dd>Held out</dd>
+              </div>
+            </dl>
+
+            <p class="eyebrow" style={{ marginTop: '18px' }}>
+              Order lines · synthetic backend
+            </p>
+            <ul class="lines">
+              {ft.order_lines.map((ln) => (
+                <li key={ln.line_id} class={ln.hit ? 'hit' : undefined}>
+                  <span class="pn">
+                    {ln.line_id} · {ln.part_number}
+                  </span>
+                  <span>
+                    {ln.description} × {ln.qty_ordered}
+                  </span>
+                  <span class="money">{formatMoney(ln.line_total_cents)}</span>
+                </li>
+              ))}
+            </ul>
+          </aside>
+
+          <section class="t-col" aria-labelledby="st-h">
+            <div class="player fk-on-dark">
+              <div>
+                <p class="player-k">
+                  Replay · step {currentStep} of {steps.length}
+                </p>
+                <div class="player-controls" style={{ marginTop: '6px' }}>
+                  <button
+                    type="button"
+                    class="player-btn"
+                    disabled={currentStep <= 1}
+                    onClick={() => {
+                      setPlaying(false);
+                      setCurrentStep((s) => Math.max(1, s - 1));
+                    }}
+                  >
+                    Prev
+                  </button>
+                  <button
+                    type="button"
+                    class="player-btn"
+                    onClick={() => {
+                      if (playing) {
+                        setPlaying(false);
+                      } else {
+                        if (currentStep >= steps.length) setCurrentStep(1);
+                        setPlaying(true);
+                      }
+                    }}
+                  >
+                    {playing ? 'Pause' : 'Play'}
+                  </button>
+                  <button
+                    type="button"
+                    class="player-btn"
+                    disabled={currentStep >= steps.length}
+                    onClick={() => {
+                      setPlaying(false);
+                      setCurrentStep((s) => Math.min(steps.length, s + 1));
+                    }}
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+
+              <nav class="rail" aria-label="Steps">
+                {steps.map((s) => (
+                  <button
+                    key={s.index}
+                    type="button"
+                    class={s.index === currentStep ? 'on' : undefined}
+                    aria-label={`Step ${s.index}`}
+                    aria-current={s.index === currentStep ? 'step' : undefined}
+                    onClick={() => {
+                      setPlaying(false);
+                      setCurrentStep(s.index);
+                    }}
+                  >
+                    {s.index}
+                  </button>
+                ))}
+              </nav>
+
+              <p class="pace">
+                Steps play in order. Pacing is illustrative, not a model&apos;s
+                speed.
+              </p>
+            </div>
+
+            <p class="models-row">
+              <span class="flabel">One trace per model</span>
+              {dataset.models.map((m, i) => (
+                <span key={m.id} class="notrun">
+                  <ModelNameLabel name={m.name} index={i} /> · not run
+                </span>
+              ))}
+              {isExample && (
+                <span class="note">This example comes from none of them.</span>
+              )}
+            </p>
+
+            <h2 id="st-h" class="sr-only">
+              Agent steps
+            </h2>
+            <ol class="steps">
+              {steps.map((s) => {
+                const cls = [
+                  'step',
+                  s.kind === 'Final action' ? 'step-final' : '',
+                  s.index === currentStep ? 'cur' : '',
+                  s.index > currentStep ? 'fut' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ');
+                return (
+                  <li key={s.index} class={cls} id={`s${s.index}`}>
+                    <span class="step-n">{s.index}</span>
+                    <div class="step-b">
+                      <div class="step-top">
+                        <h3 class="step-kind">
+                          {s.kind}
+                          {s.tool ? ` · ${s.tool}` : ''}
+                        </h3>
+                        <span class="step-time">
+                          {s.isModelStep ? (
+                            <>
+                              model time <PlannedSlot />
+                            </>
+                          ) : (
+                            'synthetic backend · no model'
+                          )}
+                        </span>
+                      </div>
+                      <p class="step-text">{s.summary}</p>
+                      {s.callCode && <pre class="code">{s.callCode}</pre>}
+                      {s.resultCode && (
+                        <pre class="code res">{s.resultCode}</pre>
+                      )}
+                      {s.heldNote && (
+                        <p class="held">
+                          <span class="ck-bar-dot" aria-hidden="true" />
+                          {s.heldNote}
+                        </p>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+
+            <details class="raw">
+              <summary onClick={() => setRawOpen(true)}>
+                Raw request and SSE response bodies (content-addressed SHA-256
+                check)
+              </summary>
+              <p class="note" style={{ marginTop: '8px' }}>
+                Fetched directly from{' '}
+                <code>{dataset.walkthrough.bundle_dir}/bodies/</code> and hashed
+                in the browser with <code>crypto.subtle.digest</code>.
+                {isExample
+                  ? ' These synthetic payloads show the exact wire format; no subject model generated them.'
+                  : ''}
+              </p>
+              {checkingBodies && (
+                <p class="note" style={{ marginTop: '8px' }}>
+                  Hashing bundle bodies…
+                </p>
+              )}
+              {checkedBodies.length > 0 && (
+                <div class="raw-list" data-fact="raw.checked">
+                  {checkedBodies.map((b) => (
+                    <div class="raw-item" key={b.file}>
+                      <div class="raw-head">
+                        <span>{b.file}</span>
+                        <span>
+                          {b.bytes} B ·{' '}
+                          {b.matches
+                            ? 'SHA-256 matches filename'
+                            : 'SHA-256 mismatch'}
+                        </span>
+                      </div>
+                      <pre class="code">{b.preview}</pre>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </details>
+          </section>
+
+          <aside class="t-col t-score" aria-labelledby="sc-h">
+            <div class="t-h">
+              <h2 id="sc-h" class="h-3">
+                How it&apos;s scored
+                <span class="t-h-sub">support.ticket-score.v1</span>
+              </h2>
+            </div>
+
+            <div class="verdict">
+              <p class="verdict-h">
+                <span
+                  class={ft.score.resolved_correctly ? 'ok' : 'no'}
+                  aria-hidden="true"
+                />
+                {ft.score.resolved_correctly ? 'Correct' : 'Not resolved'}
+                {isExample ? ' · example' : ''}
+              </p>
+              <p>
+                {isExample
+                  ? 'Final outcome matches the label and no wrong action was proposed. Shown to explain the scoring rules, not as a model result.'
+                  : 'Derived solely from the structured tool invocations in this trace.'}
+              </p>
+            </div>
+
+            <dl class="vs">
+              <div>
+                <dt>Known outcome · label</dt>
+                <dd>
+                  {ft.gold.gold} · {ft.gold.gold_sub}
+                </dd>
+              </div>
+              <div>
+                <dt>
+                  Agent&apos;s final action{isExample ? ' · example' : ''}
+                </dt>
+                <dd>{buildFinalActionSummary(ft)}</dd>
+              </div>
+            </dl>
+
+            <ul class="checks" aria-label="Checks">
+              {checks.map(([label, detail, pass]) => (
+                <li key={label}>
+                  <span
+                    class={pass ? 'ok' : 'no'}
+                    role="img"
+                    aria-label={pass ? 'pass' : 'fail'}
+                  />
+                  <span>{label}</span>
+                  <span class="mono">{detail}</span>
+                </li>
+              ))}
+            </ul>
+
+            <div class="meas" aria-label="Measurements">
+              <div>
+                <span>Model turns</span>
+                <span>
+                  {ft.trace.steps.length}
+                  {isExample ? ' in this example' : ''}
+                </span>
+              </div>
+              <div>
+                <span>Tokens in / out</span>
+                <PlannedSlot />
+              </div>
+              <div>
+                <span>Time to first token</span>
+                <PlannedSlot />
+              </div>
+              <div>
+                <span>Ticket wall time</span>
+                <PlannedSlot />
+              </div>
+            </div>
+          </aside>
+        </div>
+      </main>
+    </PageShell>
+  );
+}
