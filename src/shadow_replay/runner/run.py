@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -237,7 +236,9 @@ def _execute_single_attempt(
                 request_ids=request_ids,
                 request_sha256s=request_sha256s,
                 tool_events=[ev.to_dict() for ev in backend.events],
-                final_assistant_text=final_text or json.dumps(assistant_tool_calls[-1]),
+                final_assistant_text=(
+                    final_text or canonical_bytes(assistant_tool_calls[-1]).decode("utf-8")
+                ),
             )
             return _AttemptExecutionResult(
                 outcome="completed",
@@ -329,7 +330,10 @@ def run_model_replay(
     meta_path = run_dir / "run_meta.json"
 
     prior_state = reconstruct_journal_state(journal_path)
-    orphaned_requests = verify_store_against_journal(store, prior_state)
+    orphaned_attempts: dict[str, tuple[str, dict[str, Any]]] = {}
+    orphaned_requests = verify_store_against_journal(
+        store, prior_state, orphaned_attempts_out=orphaned_attempts
+    )
     journal = ReplayJournal(journal_path)
 
     spec = SUBJECT_MODELS_BY_ID.get(model_id)
@@ -410,19 +414,57 @@ def run_model_replay(
 
         journal.append("resumed", {"model_id": model_id, "run_meta_sha256": expected_meta_sha})
 
-        # Close any unclosed ticket_started entries from a prior hard stop (M5).
-        for open_tid, open_att in sorted(prior_state.open_tickets.items()):
+        # 1. Recover crash-window attempt records written just before their journal line (K2/K5).
+        for o_tid, (o_att_sha, o_att_doc) in sorted(orphaned_attempts.items()):
+            o_att_id = str(o_att_doc["attempt_id"])
+            o_req_shas = [str(s) for s in o_att_doc.get("request_sha256s", [])]
+            o_reason = o_att_doc.get("failure_reason")
+            o_status = str(o_att_doc["status"])
+            if o_status in ("completed", "not_run"):
+                journal.append(
+                    "ticket_recorded",
+                    {
+                        "attempt_id": o_att_id,
+                        "attempt_sha256": o_att_sha,
+                        "failure_reason": o_reason,
+                        "request_sha256s": o_req_shas,
+                        "status": o_status,
+                        "ticket_id": o_tid,
+                    },
+                )
+            else:
+                o_kind = (
+                    "hard_stop"
+                    if o_reason == "hard_stop"
+                    else ("guard_pause" if o_reason == "low_memory" else "server_fault")
+                )
+                journal.append(
+                    "ticket_interrupted",
+                    {
+                        "attempt_id": o_att_id,
+                        "attempt_sha256": o_att_sha,
+                        "kind": o_kind,
+                        "reason": o_reason,
+                        "request_sha256s": o_req_shas,
+                        "ticket_id": o_tid,
+                    },
+                )
+
+        # 2. Close any remaining unclosed ticket_started entries from a prior hard stop (M5).
+        mid_state = reconstruct_journal_state(journal_path)
+        for open_tid, open_att in sorted(mid_state.open_tickets.items()):
             orphans = orphaned_requests.get((open_tid, open_att), [])
             orphan_ids = [rid for rid, _ in orphans]
             orphan_shas = [rsha for _, rsha in orphans]
             now_ns = str(time.time_ns())
+            started_ns = mid_state.open_ticket_started_ns.get(open_tid, now_ns)
             int_sha, _ = store.write_attempt_record(
                 ticket_id=open_tid,
                 attempt_number=open_att,
                 model_id=model_id,
                 status="interrupted",
                 failure_reason="hard_stop",
-                started_ns=now_ns,
+                started_ns=started_ns,
                 completed_ns=now_ns,
                 request_ids=orphan_ids,
                 request_sha256s=orphan_shas,
@@ -440,42 +482,53 @@ def run_model_replay(
                     "ticket_id": open_tid,
                 },
             )
-            new_hs_count = prior_state.hard_stop_counts.get(open_tid, 0) + 1
-            if new_hs_count >= MAX_HARD_STOP_ATTEMPTS:
-                nr_att_num = open_att + 1
-                nr_sha, _ = store.write_attempt_record(
-                    ticket_id=open_tid,
-                    attempt_number=nr_att_num,
-                    model_id=model_id,
-                    status="not_run",
-                    failure_reason="hard_stop_retry_exhausted",
-                    started_ns=now_ns,
-                    completed_ns=now_ns,
-                    request_ids=orphan_ids,
-                    request_sha256s=orphan_shas,
-                    tool_events=[],
-                    final_assistant_text="",
-                )
-                journal.append(
-                    "ticket_recorded",
-                    {
-                        "attempt_id": f"{open_tid}-attempt-{nr_att_num}",
-                        "attempt_sha256": nr_sha,
-                        "failure_reason": "hard_stop_retry_exhausted",
-                        "request_sha256s": orphan_shas,
-                        "status": "not_run",
-                        "ticket_id": open_tid,
-                    },
-                )
 
     state = reconstruct_journal_state(journal_path)
     completed_ids = set(state.completed_tickets)
     not_run_ids = set(state.not_run_tickets)
     attempt_counts = dict(state.attempt_counts)
+    hard_stop_counts = dict(state.hard_stop_counts)
+    last_interrupted_reqs = dict(state.last_interrupted_reqs)
 
     for ticket in tickets:
         ticket_id = str(ticket["ticket_id"])
         if ticket_id in completed_ids or ticket_id in not_run_ids:
+            continue
+
+        # K4 + M5: Any ticket with >= 2 hard stops is finalized as not_run before starting try #3!
+        if hard_stop_counts.get(ticket_id, 0) >= MAX_HARD_STOP_ATTEMPTS:
+            now_ns = str(time.time_ns())
+            nr_att_num = attempt_counts.get(ticket_id, 0) + 1
+            attempt_counts[ticket_id] = nr_att_num
+            prev_req_shas = list(last_interrupted_reqs.get(ticket_id, ()))
+            prev_req_ids = [
+                str(store.read_chat_request(r_sha)["request_id"]) for r_sha in prev_req_shas
+            ]
+            nr_sha, _ = store.write_attempt_record(
+                ticket_id=ticket_id,
+                attempt_number=nr_att_num,
+                model_id=model_id,
+                status="not_run",
+                failure_reason="hard_stop_retry_exhausted",
+                started_ns=now_ns,
+                completed_ns=now_ns,
+                request_ids=prev_req_ids,
+                request_sha256s=prev_req_shas,
+                tool_events=[],
+                final_assistant_text="",
+            )
+            journal.append(
+                "ticket_recorded",
+                {
+                    "attempt_id": f"{ticket_id}-attempt-{nr_att_num}",
+                    "attempt_sha256": nr_sha,
+                    "failure_reason": "hard_stop_retry_exhausted",
+                    "request_sha256s": prev_req_shas,
+                    "status": "not_run",
+                    "ticket_id": ticket_id,
+                },
+            )
+            not_run_ids.add(ticket_id)
             continue
 
         if pause_check is not None:

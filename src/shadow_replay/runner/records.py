@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 from pathlib import Path
 from typing import Any
 
@@ -29,20 +30,29 @@ def _fsync_directory(directory: Path) -> None:
 
 
 def write_exclusive_bytes(path: Path, data: bytes, *, mode: int = 0o444) -> None:
-    """Write a brand-new file with O_CREAT | O_EXCL (read-only 0o444) and fsync file + parent."""
+    """Crash-atomically write a brand-new file via temp + os.link + fsync (mode 0o444)."""
     path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        raise WriteOnceViolationError(f"Write-once record already exists: {path}")
+    tmp_path = path.parent / f".{path.name}.{os.getpid()}.{time.time_ns()}.tmp"
+    fd = os.open(str(tmp_path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
-        fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
-    except FileExistsError as exc:
-        raise WriteOnceViolationError(f"Write-once record already exists: {path}") from exc
-    try:
-        view = memoryview(data)
-        written = 0
-        while written < len(view):
-            written += os.write(fd, view[written:])
-        os.fsync(fd)
+        try:
+            view = memoryview(data)
+            written = 0
+            while written < len(view):
+                written += os.write(fd, view[written:])
+            os.fsync(fd)
+            os.fchmod(fd, mode)
+        finally:
+            os.close(fd)
+        try:
+            os.link(str(tmp_path), str(path))
+        except FileExistsError as exc:
+            raise WriteOnceViolationError(f"Write-once record already exists: {path}") from exc
     finally:
-        os.close(fd)
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
     _fsync_directory(path.parent)
 
 
@@ -59,7 +69,14 @@ def _store_content_addressed_bytes(
                 f"Content-addressed record collision or corruption at {target}"
             )
         return digest, target
-    write_exclusive_bytes(target, raw_bytes, mode=0o444)
+    try:
+        write_exclusive_bytes(target, raw_bytes, mode=0o444)
+    except WriteOnceViolationError:
+        existing = target.read_bytes()
+        if existing != raw_bytes:
+            raise RecordIntegrityError(
+                f"Content-addressed record collision or corruption at {target}"
+            ) from None
     return digest, target
 
 
@@ -73,6 +90,10 @@ class RunRecordStore:
         self.attempts_dir = run_dir / "attempts"
         for sub in (self.bodies_dir, self.requests_dir, self.attempts_dir):
             sub.mkdir(parents=True, exist_ok=True)
+            for stale_tmp in sub.glob(".*.tmp"):
+                stale_tmp.unlink(missing_ok=True)
+        for stale_root_tmp in self.run_dir.glob(".*.tmp"):
+            stale_root_tmp.unlink(missing_ok=True)
 
     def store_body(self, raw_bytes: bytes) -> str:
         """Store raw wire bytes under bodies/<sha256> without ever overwriting."""

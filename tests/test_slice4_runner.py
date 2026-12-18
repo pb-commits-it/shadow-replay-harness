@@ -326,8 +326,17 @@ def test_content_addressed_records_and_journal_tamper_detection(tmp_path: Path) 
     with pytest.raises(ArtifactError, match="truncation"):
         verify_journal(jpath_trunc)
 
-    # Even without journal.head, verify_store_against_journal catches the unreferenced attempt!
+    # S8: Deleting journal.head is caught immediately!
     (tmp_path / "trunc" / "journal.head").unlink()
+    with pytest.raises(ArtifactError, match=r"Missing journal\.head"):
+        reconstruct_journal_state(jpath_trunc)
+
+    # Forged journal.head matching truncated journal is still caught by unreferenced attempt check!
+    line1_obj = parse_strict_json(lines[1].decode("utf-8"))
+    (tmp_path / "trunc" / "journal.head").write_text(
+        json.dumps({"entry_sha256": line1_obj["entry_sha256"], "seq": 1}) + "\n",
+        encoding="utf-8",
+    )
     trunc_state = reconstruct_journal_state(jpath_trunc)
     with pytest.raises(ArtifactError, match="Unreferenced attempt record"):
         verify_store_against_journal(store, trunc_state)
@@ -550,6 +559,191 @@ def test_two_hard_stops_record_not_run_attempt_with_reason_and_cli_exit_codes(
             ]
         )
         assert rc_fault == 3
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_crash_windows_k1_to_k5_recover_cleanly_on_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """M6 regression suite: kills in K1-K5 commit windows must resume cleanly without bricking."""
+    import shadow_replay.runner.journal as journal_mod
+
+    dev_tickets, _, _ = load_frozen_split(TICKETS_DIR, "development")
+    subset = dev_tickets[:3]
+    manifest_sha = sha256_hex((TICKETS_DIR / "manifest.json").read_bytes())
+
+    class _KillPoint(BaseException):
+        pass
+
+    _ChunkedHTTP11Handler.mode = "escalate"
+    _ChunkedHTTP11Handler.fail_post_count = 0
+    server = HTTPServer(("127.0.0.1", 0), _ChunkedHTTP11Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        url = f"http://127.0.0.1:{server.server_address[1]}"
+
+        # K1: Kill after ticket_recorded[D-0001] line fsync, before journal.head replace!
+        k1_dir = tmp_path / "k1"
+        real_write_anchor = journal_mod._write_head_anchor
+        k1_calls = 0
+
+        def _kill_before_anchor(jpath: Path, *, seq: int, entry_sha256: str) -> None:
+            nonlocal k1_calls
+            k1_calls += 1
+            if seq == 3:  # seq 0=run_opened, 1=model_started, 2=ticket_started, 3=ticket_recorded
+                raise _KillPoint("K1: killed before journal.head replace")
+            real_write_anchor(jpath, seq=seq, entry_sha256=entry_sha256)
+
+        monkeypatch.setattr(journal_mod, "_write_head_anchor", _kill_before_anchor)
+        with pytest.raises(_KillPoint):
+            run_model_replay(
+                run_dir=k1_dir,
+                model_id="Qwen3-8B",
+                endpoint_url=url,
+                tickets=subset,
+                dataset_manifest_sha256=manifest_sha,
+            )
+        monkeypatch.setattr(journal_mod, "_write_head_anchor", real_write_anchor)
+        s_k1 = run_model_replay(
+            run_dir=k1_dir,
+            model_id="Qwen3-8B",
+            endpoint_url=url,
+            tickets=subset,
+            dataset_manifest_sha256=manifest_sha,
+        )
+        assert s_k1.status == "finished" and s_k1.completed_count == 3
+
+        # K2: Kill after attempt record is written on disk, before ticket_recorded is journaled!
+        k2_dir = tmp_path / "k2"
+        real_append = ReplayJournal.append
+
+        def _kill_before_ticket_recorded(
+            self: ReplayJournal, event: str, payload: dict[str, Any], **kw: Any
+        ) -> dict[str, Any]:
+            if event == "ticket_recorded":
+                raise _KillPoint("K2: killed before ticket_recorded append")
+            return real_append(self, event, payload, **kw)
+
+        monkeypatch.setattr(ReplayJournal, "append", _kill_before_ticket_recorded)
+        with pytest.raises(_KillPoint):
+            run_model_replay(
+                run_dir=k2_dir,
+                model_id="Qwen3-8B",
+                endpoint_url=url,
+                tickets=subset,
+                dataset_manifest_sha256=manifest_sha,
+            )
+        monkeypatch.setattr(ReplayJournal, "append", real_append)
+        s_k2 = run_model_replay(
+            run_dir=k2_dir,
+            model_id="Qwen3-8B",
+            endpoint_url=url,
+            tickets=subset,
+            dataset_manifest_sha256=manifest_sha,
+        )
+        assert s_k2.status == "finished" and s_k2.completed_count == 3
+
+        # K3: Leftover partial .tmp files in bodies/ and requests/ swept cleanly at startup!
+        k3_dir = tmp_path / "k3"
+        (k3_dir / "bodies").mkdir(parents=True)
+        (k3_dir / "bodies" / ".dead.12345.tmp").write_bytes(b"")
+        s_k3 = run_model_replay(
+            run_dir=k3_dir,
+            model_id="Qwen3-8B",
+            endpoint_url=url,
+            tickets=subset,
+            dataset_manifest_sha256=manifest_sha,
+        )
+        assert s_k3.status == "finished" and s_k3.completed_count == 3
+        assert list((k3_dir / "bodies").glob(".*.tmp")) == []
+
+        # K4 & K5: Two hard stops + kill during K5 (after interrupted attempt written, before
+        # ticket_interrupted) and K4 (after 2nd ticket_interrupted, before not_run record)!
+        k45_dir = tmp_path / "k45"
+
+        def _hard_stop_client(*a: object, **kw: object) -> Any:
+            raise _KillPoint("hard stop inside client")
+
+        monkeypatch.setattr(LoopbackChatClient, "stream_chat_completion", _hard_stop_client)
+        with pytest.raises(_KillPoint):
+            run_model_replay(
+                run_dir=k45_dir,
+                model_id="Qwen3-8B",
+                endpoint_url=url,
+                tickets=subset,
+                dataset_manifest_sha256=manifest_sha,
+            )
+
+        # K5: On restart 1, kill right before ticket_interrupted[hard_stop] is appended!
+        def _kill_before_interrupted(
+            self: ReplayJournal, event: str, payload: dict[str, Any], **kw: Any
+        ) -> dict[str, Any]:
+            if event == "ticket_interrupted":
+                raise _KillPoint("K5: killed before ticket_interrupted append")
+            return real_append(self, event, payload, **kw)
+
+        monkeypatch.setattr(ReplayJournal, "append", _kill_before_interrupted)
+        with pytest.raises(_KillPoint):
+            run_model_replay(
+                run_dir=k45_dir,
+                model_id="Qwen3-8B",
+                endpoint_url=url,
+                tickets=subset,
+                dataset_manifest_sha256=manifest_sha,
+            )
+        monkeypatch.setattr(ReplayJournal, "append", real_append)
+
+        # Restart 2 recovers K5, starts retry #2 on D-0001, and hits hard stop #2 inside client!
+        with pytest.raises(_KillPoint):
+            run_model_replay(
+                run_dir=k45_dir,
+                model_id="Qwen3-8B",
+                endpoint_url=url,
+                tickets=subset,
+                dataset_manifest_sha256=manifest_sha,
+            )
+        monkeypatch.undo()
+
+        # K4: On restart 3, kill right after 2nd ticket_interrupted[hard_stop], before not_run!
+        interrupted_seen = 0
+
+        def _kill_before_not_run(
+            self: ReplayJournal, event: str, payload: dict[str, Any], **kw: Any
+        ) -> dict[str, Any]:
+            nonlocal interrupted_seen
+            res = real_append(self, event, payload, **kw)
+            if event == "ticket_interrupted" and payload.get("kind") == "hard_stop":
+                interrupted_seen += 1
+                raise _KillPoint("K4: killed after 2nd hard_stop before not_run record")
+            return res
+
+        monkeypatch.setattr(ReplayJournal, "append", _kill_before_not_run)
+        with pytest.raises(_KillPoint):
+            run_model_replay(
+                run_dir=k45_dir,
+                model_id="Qwen3-8B",
+                endpoint_url=url,
+                tickets=subset,
+                dataset_manifest_sha256=manifest_sha,
+            )
+        monkeypatch.setattr(ReplayJournal, "append", real_append)
+
+        # Final restart MUST NOT start attempt #3 on D-0001: D-0001 is not_run, D-0002..3 finish!
+        s_k45 = run_model_replay(
+            run_dir=k45_dir,
+            model_id="Qwen3-8B",
+            endpoint_url=url,
+            tickets=subset,
+            dataset_manifest_sha256=manifest_sha,
+        )
+        assert s_k45.status == "finished"
+        assert s_k45.completed_count == 2
+        assert s_k45.failed_final_count == 1
+        final_state = reconstruct_journal_state(k45_dir / "journal.jsonl")
+        assert "D-0001" in final_state.not_run_tickets
     finally:
         server.shutdown()
         server.server_close()

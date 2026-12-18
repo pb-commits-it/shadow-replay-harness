@@ -45,6 +45,8 @@ class ReplayedJournalState:
     attempt_counts: dict[str, int]  # ticket_id -> highest attempt_number started
     hard_stop_counts: dict[str, int]  # ticket_id -> hard-stop count
     open_tickets: dict[str, int]  # ticket_id -> unclosed attempt_number (hard stop)
+    open_ticket_started_ns: dict[str, str]  # ticket_id -> timestamp_ns of open ticket_started
+    last_interrupted_reqs: dict[str, tuple[str, ...]]  # ticket_id -> request_sha256s
     referenced_attempt_shas: frozenset[str]
     referenced_request_shas: frozenset[str]
     paused: bool
@@ -86,7 +88,14 @@ def verify_journal(journal_path: Path) -> tuple[dict[str, Any], ...]:
     """Read and cryptographically verify every canonical JSON line of journal.jsonl."""
     anchor = _head_anchor_path(journal_path)
     if not journal_path.exists():
-        if anchor.exists():
+        if anchor.is_file():
+            anchor_doc = parse_strict_json(anchor.read_text(encoding="utf-8"))
+            if (
+                isinstance(anchor_doc, dict)
+                and anchor_doc.get("seq") == -1
+                and anchor_doc.get("entry_sha256") == GENESIS_PREV_SHA256
+            ):
+                return ()
             raise ArtifactError("Missing journal.jsonl while journal.head anchor exists")
         return ()
 
@@ -135,14 +144,33 @@ def verify_journal(journal_path: Path) -> tuple[dict[str, Any], ...]:
         expected_prev = claimed_sha
         entries.append(obj)
 
-    if anchor.is_file():
-        anchor_doc = parse_strict_json(anchor.read_text(encoding="utf-8"))
-        if (
-            not isinstance(anchor_doc, dict)
-            or anchor_doc.get("seq") != len(entries) - 1
-            or anchor_doc.get("entry_sha256") != expected_prev
-        ):
-            raise ArtifactError("Journal trailing truncation detected against journal.head")
+    if not anchor.is_file():
+        raise ArtifactError("Missing journal.head anchor for non-empty journal.jsonl")
+
+    anchor_doc = parse_strict_json(anchor.read_text(encoding="utf-8"))
+    if not isinstance(anchor_doc, dict):
+        raise ArtifactError("Invalid journal.head anchor document")
+    anchor_seq = anchor_doc.get("seq")
+    anchor_sha = anchor_doc.get("entry_sha256")
+    if (
+        isinstance(anchor_seq, bool)
+        or not isinstance(anchor_seq, int)
+        or not isinstance(anchor_sha, str)
+    ):
+        raise ArtifactError("Malformed seq or entry_sha256 in journal.head")
+
+    last_seq = len(entries) - 1
+    if anchor_seq == last_seq and anchor_sha == expected_prev:
+        pass
+    elif anchor_seq == last_seq - 1:
+        # K1 crash window: line fsynced to journal.jsonl just before journal.head replace.
+        prior_expected = (
+            GENESIS_PREV_SHA256 if anchor_seq == -1 else str(entries[anchor_seq]["entry_sha256"])
+        )
+        if anchor_sha != prior_expected:
+            raise ArtifactError("Journal head lag-1 digest mismatch")
+    else:
+        raise ArtifactError("Journal trailing truncation detected against journal.head")
 
     return tuple(entries)
 
@@ -156,6 +184,8 @@ def reconstruct_journal_state(journal_path: Path) -> ReplayedJournalState:
     attempt_counts: dict[str, int] = {}
     hard_stop_counts: dict[str, int] = {}
     open_tickets: dict[str, int] = {}
+    open_started_ns: dict[str, str] = {}
+    last_interrupted_reqs: dict[str, tuple[str, ...]] = {}
     ref_attempts: set[str] = set()
     ref_requests: set[str] = set()
     paused = False
@@ -180,20 +210,26 @@ def reconstruct_journal_state(journal_path: Path) -> ReplayedJournalState:
             att_num = int(payload["attempt_number"])
             attempt_counts[tid] = max(attempt_counts.get(tid, 0), att_num)
             open_tickets[tid] = att_num
+            open_started_ns[tid] = str(ts_ns)
         elif ev == "ticket_interrupted":
             tid = str(payload["ticket_id"])
             open_tickets.pop(tid, None)
+            open_started_ns.pop(tid, None)
             if payload.get("kind") == "hard_stop":
                 hard_stop_counts[tid] = hard_stop_counts.get(tid, 0) + 1
             att_sha = payload.get("attempt_sha256")
             if isinstance(att_sha, str) and len(att_sha) == 64:
                 ref_attempts.add(att_sha)
+            r_list: list[str] = []
             for r_sha in payload.get("request_sha256s", []):
                 if isinstance(r_sha, str) and len(r_sha) == 64:
                     ref_requests.add(r_sha)
+                    r_list.append(r_sha)
+            last_interrupted_reqs[tid] = tuple(r_list)
         elif ev == "ticket_recorded":
             tid = str(payload["ticket_id"])
             open_tickets.pop(tid, None)
+            open_started_ns.pop(tid, None)
             att_sha = str(payload["attempt_sha256"])
             ref_attempts.add(att_sha)
             for r_sha in payload.get("request_sha256s", []):
@@ -245,6 +281,8 @@ def reconstruct_journal_state(journal_path: Path) -> ReplayedJournalState:
         attempt_counts=attempt_counts,
         hard_stop_counts=hard_stop_counts,
         open_tickets=open_tickets,
+        open_ticket_started_ns=open_started_ns,
+        last_interrupted_reqs=last_interrupted_reqs,
         referenced_attempt_shas=frozenset(ref_attempts),
         referenced_request_shas=frozenset(ref_requests),
         paused=paused,
@@ -255,12 +293,17 @@ def reconstruct_journal_state(journal_path: Path) -> ReplayedJournalState:
 
 
 def verify_store_against_journal(
-    store: RunRecordStore, state: ReplayedJournalState
+    store: RunRecordStore,
+    state: ReplayedJournalState,
+    *,
+    orphaned_attempts_out: dict[str, tuple[str, dict[str, Any]]] | None = None,
 ) -> dict[tuple[str, int], list[tuple[str, str]]]:
     """Verify every on-disk attempt and request record matches its digest and journal chain.
 
     Returns orphaned request records `{(ticket_id, attempt_number): [(request_id, req_sha), ...]}`
-    belonging to unclosed `ticket_started` entries (hard stops).
+    belonging to unclosed `ticket_started` entries (hard stops). When `orphaned_attempts_out` is
+    provided, crash-window attempt records matching an open `ticket_started` (or a pending 2nd
+    hard-stop `not_run` close) are returned in `orphaned_attempts_out` for journal recovery.
     """
     disk_attempt_files = sorted(store.attempts_dir.glob("*.json"))
     disk_attempt_shas = {p.stem for p in disk_attempt_files}
@@ -268,12 +311,6 @@ def verify_store_against_journal(
     if not state.referenced_attempt_shas.issubset(disk_attempt_shas):
         missing = sorted(state.referenced_attempt_shas - disk_attempt_shas)
         raise RecordIntegrityError(f"Missing journal-referenced attempt record(s): {missing[:3]}")
-    unreferenced_attempts = disk_attempt_shas - state.referenced_attempt_shas
-    if unreferenced_attempts:
-        raise ArtifactError(
-            f"Unreferenced attempt record(s) on disk (journal truncated): "
-            f"{sorted(unreferenced_attempts)[:3]}"
-        )
 
     attempt_req_shas: set[str] = set()
     for att_sha in sorted(state.referenced_attempt_shas):
@@ -281,6 +318,33 @@ def verify_store_against_journal(
         for r_sha in att_doc.get("request_sha256s", []):
             if not isinstance(r_sha, str) or len(r_sha) != 64:
                 raise RecordIntegrityError(f"Invalid request_sha256 in attempt {att_sha}")
+            attempt_req_shas.add(r_sha)
+
+    unreferenced_attempts = sorted(disk_attempt_shas - state.referenced_attempt_shas)
+    for att_sha in unreferenced_attempts:
+        att_doc = store.read_attempt_record(att_sha)
+        a_tid = str(att_doc["ticket_id"])
+        a_num = int(att_doc["attempt_number"])
+        a_status = str(att_doc["status"])
+        matches_open = state.open_tickets.get(a_tid) == a_num
+        matches_pending_not_run = (
+            a_status == "not_run"
+            and state.hard_stop_counts.get(a_tid, 0) >= 2
+            and a_tid not in state.completed_tickets
+            and a_tid not in state.not_run_tickets
+        )
+        if (
+            orphaned_attempts_out is None
+            or a_tid in orphaned_attempts_out
+            or not (matches_open or matches_pending_not_run)
+        ):
+            raise ArtifactError(
+                f"Unreferenced attempt record(s) on disk (journal truncated): {[att_sha]}"
+            )
+        orphaned_attempts_out[a_tid] = (att_sha, att_doc)
+        for r_sha in att_doc.get("request_sha256s", []):
+            if not isinstance(r_sha, str) or len(r_sha) != 64:
+                raise RecordIntegrityError(f"Invalid request_sha256 in orphan attempt {att_sha}")
             attempt_req_shas.add(r_sha)
 
     expected_req_shas = state.referenced_request_shas | attempt_req_shas
@@ -329,6 +393,8 @@ class ReplayJournal:
         state = reconstruct_journal_state(self.path)
         self._seq = len(state.entries)
         self._prev_sha256 = state.head_sha256
+        if self._seq > 0:
+            _write_head_anchor(self.path, seq=self._seq - 1, entry_sha256=self._prev_sha256)
 
     @property
     def seq(self) -> int:
@@ -347,6 +413,8 @@ class ReplayJournal:
     ) -> dict[str, Any]:
         if event not in ALLOWED_JOURNAL_EVENTS:
             raise ValueError(f"Unsupported journal event: {event!r}")
+        if self._seq == 0 and not _head_anchor_path(self.path).exists():
+            _write_head_anchor(self.path, seq=-1, entry_sha256=GENESIS_PREV_SHA256)
         ts = timestamp_ns if timestamp_ns is not None else str(time.time_ns())
         unsigned: dict[str, Any] = {
             "event": event,

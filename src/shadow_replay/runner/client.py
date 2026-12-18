@@ -56,6 +56,10 @@ def validate_loopback_endpoint(base_url: str) -> tuple[str, int, str]:
     """Verify base_url is strictly http://127.0.0.1:<port>[/clean-prefix] and return parts."""
     if not isinstance(base_url, str) or "@" in base_url or "\\" in base_url:
         raise LoopbackViolationError("Credentials or backslashes in loopback URL are forbidden")
+    if any(ch in base_url for ch in ("?", "#", ";")):
+        raise LoopbackViolationError("Query, params, and fragments are forbidden in loopback URL")
+    if not base_url.startswith("http://127.0.0.1:"):
+        raise LoopbackViolationError("Loopback URL must start with lowercase http://127.0.0.1:")
     if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in base_url):
         raise LoopbackViolationError("Whitespace or control characters in loopback URL")
 
@@ -85,7 +89,11 @@ def validate_loopback_endpoint(base_url: str) -> tuple[str, int, str]:
         raise LoopbackViolationError(f"Non-canonical loopback authority: {host_port!r}")
 
     base_path = parsed.path.rstrip("/")
-    if "//" in parsed.path or (base_path and not _SAFE_PATH_RE.fullmatch(base_path)):
+    if (
+        "//" in parsed.path
+        or any(seg in (".", "..") for seg in parsed.path.split("/"))
+        or (base_path and not _SAFE_PATH_RE.fullmatch(base_path))
+    ):
         raise LoopbackViolationError(f"Disallowed characters in loopback path: {parsed.path!r}")
     return ("127.0.0.1", port, base_path)
 
