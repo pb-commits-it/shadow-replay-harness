@@ -1,4 +1,4 @@
-"""Command-line interface for shadow-replay-harness (Slice 2: tickets and dual-labeller gates)."""
+"""Command-line interface for shadow-replay-harness (Slices 2-3: tickets, label, and controls gates)."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from pathlib import Path
 
 from shadow_replay.agent.policy import load_support_policy
 from shadow_replay.canonical import ArtifactError, canonical_bytes
+from shadow_replay.controls import run_and_verify_controls
 from shadow_replay.labeller import label_ticket_record
 from shadow_replay.tickets.generator import (
     generate_dataset,
@@ -58,6 +59,24 @@ def _cmd_label(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_controls(args: argparse.Namespace) -> int:
+    tickets_dir = Path(args.tickets_dir)
+    policy = load_support_policy()
+    tickets, labels_tuple, _ = load_frozen_split(tickets_dir, "held-out", policy=policy)
+    report = run_and_verify_controls(tickets, labels_tuple, policy=policy)
+    summary = {
+        name: {
+            "handed_to_person": rep["rates"]["handed_to_person"]["numerator"],
+            "missed": rep["outcome_counts"]["missed"],
+            "resolved_correctly": rep["rates"]["resolved_correctly"]["numerator"],
+            "wrong_action": rep["rates"]["wrong_action"]["numerator"],
+        }
+        for name, rep in report["controls"].items()
+    }
+    print(json.dumps({"controls": summary, "status": "ok"}, sort_keys=True))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="shadow-replay")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -71,6 +90,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_label.add_argument("--tickets-dir", default="data/tickets")
     p_label.add_argument("--check", action="store_true", default=True)
     p_label.set_defaults(func=_cmd_label)
+
+    p_controls = sub.add_parser("controls", help="Verify deterministic control agents")
+    p_controls.add_argument("--tickets-dir", default="data/tickets")
+    p_controls.add_argument("--check", action="store_true", default=True)
+    p_controls.set_defaults(func=_cmd_controls)
 
     return parser
 
