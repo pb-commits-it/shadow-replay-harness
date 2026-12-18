@@ -1,4 +1,4 @@
-"""Command-line interface for shadow-replay-harness (Slices 2-4: tickets, label, controls, run)."""
+"""Command-line interface for shadow-replay-harness (Slices 2-4)."""
 
 from __future__ import annotations
 
@@ -103,6 +103,10 @@ def _cmd_run(args: argparse.Namespace) -> int:
             sort_keys=True,
         )
     )
+    if summary.status == "paused":
+        return 2
+    if summary.status == "server_fault":
+        return 3
     return 0
 
 

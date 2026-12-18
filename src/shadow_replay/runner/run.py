@@ -1,7 +1,8 @@
-"""Replay runner: one model across the frozen ticket set with pause/resume/retry."""
+"""Resumable replay runner with pause/resume, hard-stop retry-once, and server-fault pause."""
 
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -11,18 +12,33 @@ from typing import Any
 from shadow_replay.agent.policy import SupportPolicyV1, load_support_policy
 from shadow_replay.agent.prompt import SUBJECT_MODELS_BY_ID, build_initial_messages
 from shadow_replay.backend import SyntheticBackend, openai_tool_schemas
-from shadow_replay.canonical import canonical_bytes, canonical_json_line
-from shadow_replay.runner.client import LoopbackChatClient, ServerFaultError
-from shadow_replay.runner.journal import ReplayJournal, reconstruct_journal_state
-from shadow_replay.runner.records import RunRecordStore
+from shadow_replay.canonical import (
+    ArtifactError,
+    canonical_bytes,
+    canonical_json_line,
+    canonical_sha256,
+    parse_strict_json,
+    sha256_hex,
+)
+from shadow_replay.runner.client import (
+    LoopbackChatClient,
+    LoopbackViolationError,
+    ServerFaultError,
+)
+from shadow_replay.runner.journal import (
+    ReplayJournal,
+    reconstruct_journal_state,
+    verify_store_against_journal,
+)
+from shadow_replay.runner.records import RunRecordStore, write_exclusive_bytes
 
 DEFAULT_STEP_BUDGET = 8
-MAX_TICKET_ATTEMPTS = 2  # initial attempt + at most 1 retry on transient interruption
+MAX_HARD_STOP_ATTEMPTS = 2
 
 
 @dataclass(frozen=True)
 class ReplayRunSummary:
-    """Outcome of running or resuming a single model replay."""
+    """Summary of a completed, paused, or server-faulted replay session."""
 
     run_dir: Path
     model_id: str
@@ -32,6 +48,15 @@ class ReplayRunSummary:
     total_tickets: int
     paused_reason: str | None
     journal_head_sha256: str
+
+
+@dataclass(frozen=True)
+class _AttemptExecutionResult:
+    outcome: str  # "completed" | "server_fault"
+    reason: str | None
+    attempt_id: str
+    attempt_sha256: str
+    request_sha256s: list[str]
 
 
 def _execute_single_attempt(
@@ -45,24 +70,21 @@ def _execute_single_attempt(
     policy: SupportPolicyV1,
     step_budget: int,
     max_tokens: int,
-) -> tuple[str, str | None]:
-    """Run one attempt of a ticket.
-
-    Returns (status, failure_reason), where status is one of:
-      - "completed"
-      - "missed" (model protocol error / step budget / HTTP 4xx)
-      - "interrupted" (ServerFaultError mid-ticket)
-    """
+    seed: int = 0,
+) -> _AttemptExecutionResult:
+    """Run one attempt of a ticket, returning content-addressed attempt + request digests."""
     ticket_id = str(ticket["ticket_id"])
+    attempt_id = f"{ticket_id}-attempt-{attempt_number}"
     backend = SyntheticBackend(ticket, policy=policy)
     messages = build_initial_messages(ticket, policy=policy)
     tools = openai_tool_schemas()
     request_ids: list[str] = []
+    request_sha256s: list[str] = []
     final_text = ""
     attempt_started_ns = str(time.time_ns())
 
     for step_idx in range(step_budget):
-        req_id = f"{ticket_id}-a{attempt_number}-s{step_idx + 1:02d}"
+        req_id = f"{ticket_id}-{model_id}-a{attempt_number}-s{step_idx + 1:02d}"
         try:
             turn = client.stream_chat_completion(
                 model_id=model_id,
@@ -70,26 +92,37 @@ def _execute_single_attempt(
                 tools=tools,
                 max_tokens=max_tokens,
                 disable_thinking=disable_thinking,
+                seed=seed,
             )
-        except ServerFaultError as exc:
+        except (ServerFaultError, LoopbackViolationError) as exc:
+            fault_reason = (
+                f"redirect_refused:{exc}" if isinstance(exc, LoopbackViolationError) else str(exc)
+            )
             attempt_completed_ns = str(time.time_ns())
-            store.write_attempt_record(
+            att_sha, _ = store.write_attempt_record(
                 ticket_id=ticket_id,
                 attempt_number=attempt_number,
                 model_id=model_id,
                 status="interrupted",
-                failure_reason=str(exc),
+                failure_reason=fault_reason,
                 started_ns=attempt_started_ns,
                 completed_ns=attempt_completed_ns,
                 request_ids=request_ids,
+                request_sha256s=request_sha256s,
                 tool_events=[ev.to_dict() for ev in backend.events],
                 final_assistant_text=final_text,
             )
-            return ("interrupted", str(exc))
+            return _AttemptExecutionResult(
+                outcome="server_fault",
+                reason=fault_reason,
+                attempt_id=attempt_id,
+                attempt_sha256=att_sha,
+                request_sha256s=request_sha256s,
+            )
 
         req_sha = store.store_body(turn.request_bytes)
-        resp_sha = store.store_body(turn.response_bytes) if turn.response_bytes else None
-        store.write_chat_request(
+        resp_sha = store.store_body(turn.response_bytes)
+        req_rec_sha, _ = store.write_chat_request(
             request_id=req_id,
             ticket_id=ticket_id,
             attempt_number=attempt_number,
@@ -108,74 +141,92 @@ def _execute_single_attempt(
             error=turn.protocol_error,
         )
         request_ids.append(req_id)
-        if turn.assistant_text:
-            final_text = turn.assistant_text
+        request_sha256s.append(req_rec_sha)
 
         if turn.protocol_error is not None:
             attempt_completed_ns = str(time.time_ns())
-            store.write_attempt_record(
+            att_sha, _ = store.write_attempt_record(
                 ticket_id=ticket_id,
                 attempt_number=attempt_number,
                 model_id=model_id,
-                status="missed",
+                status="completed",
                 failure_reason=turn.protocol_error,
                 started_ns=attempt_started_ns,
                 completed_ns=attempt_completed_ns,
                 request_ids=request_ids,
+                request_sha256s=request_sha256s,
                 tool_events=[ev.to_dict() for ev in backend.events],
-                final_assistant_text=final_text,
+                final_assistant_text=turn.assistant_text,
             )
-            return ("completed", turn.protocol_error)
+            return _AttemptExecutionResult(
+                outcome="completed",
+                reason=turn.protocol_error,
+                attempt_id=attempt_id,
+                attempt_sha256=att_sha,
+                request_sha256s=request_sha256s,
+            )
 
         if not turn.tool_calls:
+            final_text = turn.assistant_text
             attempt_completed_ns = str(time.time_ns())
-            status_val = "completed" if backend.terminal_reached else "missed"
-            reason_val = None if backend.terminal_reached else "ended_without_tool_closure"
-            store.write_attempt_record(
+            att_sha, _ = store.write_attempt_record(
                 ticket_id=ticket_id,
                 attempt_number=attempt_number,
                 model_id=model_id,
-                status=status_val,
-                failure_reason=reason_val,
+                status="completed",
+                failure_reason=(
+                    None if backend.terminal_reached else "assistant_stopped_without_terminal_tool"
+                ),
                 started_ns=attempt_started_ns,
                 completed_ns=attempt_completed_ns,
                 request_ids=request_ids,
+                request_sha256s=request_sha256s,
                 tool_events=[ev.to_dict() for ev in backend.events],
                 final_assistant_text=final_text,
             )
-            return ("completed", reason_val)
+            return _AttemptExecutionResult(
+                outcome="completed",
+                reason=(
+                    None if backend.terminal_reached else "assistant_stopped_without_terminal_tool"
+                ),
+                attempt_id=attempt_id,
+                attempt_sha256=att_sha,
+                request_sha256s=request_sha256s,
+            )
 
-        assistant_msg: dict[str, Any] = {
-            "content": turn.assistant_text or None,
-            "role": "assistant",
-            "tool_calls": [
+        assistant_tool_calls: list[dict[str, Any]] = []
+        tool_messages: list[dict[str, Any]] = []
+        for tc in turn.tool_calls:
+            assistant_tool_calls.append(
                 {
-                    "function": {
-                        "arguments": tc.raw_arguments,
-                        "name": tc.name,
-                    },
+                    "function": {"arguments": tc.raw_arguments, "name": tc.name},
                     "id": tc.call_id,
                     "type": "function",
                 }
-                for tc in turn.tool_calls
-            ],
-        }
-        messages.append(assistant_msg)
-
-        for tc in turn.tool_calls:
+            )
             assert tc.parsed_arguments is not None
             tool_res = backend.execute(tc.name, tc.parsed_arguments)
-            messages.append(
+            tool_messages.append(
                 {
-                    "content": canonical_json_line(tool_res).decode().rstrip("\n"),
+                    "content": canonical_json_line(tool_res).decode("utf-8").strip(),
                     "role": "tool",
                     "tool_call_id": tc.call_id,
                 }
             )
+            if tc.name == "reply" and isinstance(tc.parsed_arguments.get("message"), str):
+                final_text = tc.parsed_arguments["message"]
+
+        assistant_msg: dict[str, Any] = {
+            "content": turn.assistant_text or None,
+            "role": "assistant",
+            "tool_calls": assistant_tool_calls,
+        }
+        messages.append(assistant_msg)
+        messages.extend(tool_messages)
 
         if backend.terminal_reached:
             attempt_completed_ns = str(time.time_ns())
-            store.write_attempt_record(
+            att_sha, _ = store.write_attempt_record(
                 ticket_id=ticket_id,
                 attempt_number=attempt_number,
                 model_id=model_id,
@@ -184,25 +235,75 @@ def _execute_single_attempt(
                 started_ns=attempt_started_ns,
                 completed_ns=attempt_completed_ns,
                 request_ids=request_ids,
+                request_sha256s=request_sha256s,
                 tool_events=[ev.to_dict() for ev in backend.events],
-                final_assistant_text=final_text,
+                final_assistant_text=final_text or json.dumps(assistant_tool_calls[-1]),
             )
-            return ("completed", None)
+            return _AttemptExecutionResult(
+                outcome="completed",
+                reason=None,
+                attempt_id=attempt_id,
+                attempt_sha256=att_sha,
+                request_sha256s=request_sha256s,
+            )
 
     attempt_completed_ns = str(time.time_ns())
-    store.write_attempt_record(
+    att_sha, _ = store.write_attempt_record(
         ticket_id=ticket_id,
         attempt_number=attempt_number,
         model_id=model_id,
-        status="missed",
+        status="completed",
         failure_reason="step_budget_exceeded",
         started_ns=attempt_started_ns,
         completed_ns=attempt_completed_ns,
         request_ids=request_ids,
+        request_sha256s=request_sha256s,
         tool_events=[ev.to_dict() for ev in backend.events],
         final_assistant_text=final_text,
     )
-    return ("completed", "step_budget_exceeded")
+    return _AttemptExecutionResult(
+        outcome="completed",
+        reason="step_budget_exceeded",
+        attempt_id=attempt_id,
+        attempt_sha256=att_sha,
+        request_sha256s=request_sha256s,
+    )
+
+
+def _build_run_meta(
+    *,
+    model_id: str,
+    dataset_manifest_sha256: str,
+    policy: SupportPolicyV1,
+    tickets: tuple[dict[str, Any], ...],
+    disable_thinking: bool,
+    step_budget: int,
+    max_tokens: int,
+    seed: int,
+    weights_sha256: str | None,
+    server_build: str | None,
+) -> dict[str, Any]:
+    touches_held_out = any(t.get("split") == "held-out" for t in tickets)
+    split_label = "held-out" if touches_held_out else "development"
+    ticket_ids = [str(t["ticket_id"]) for t in tickets]
+    return {
+        "dataset_manifest_sha256": dataset_manifest_sha256,
+        "disable_thinking": disable_thinking,
+        "max_tokens": max_tokens,
+        "model_id": model_id,
+        "policy_id": policy.policy_id,
+        "policy_sha256": policy.canonical_sha256,
+        "quantization_scheme": "Q4_K_M",
+        "schema": "replay.run-meta.v1",
+        "seed": seed,
+        "server_build": server_build,
+        "split": split_label,
+        "step_budget": step_budget,
+        "temperature": 0,
+        "ticket_count": len(tickets),
+        "ticket_ids_sha256": canonical_sha256(ticket_ids),
+        "weights_sha256": weights_sha256,
+    }
 
 
 def run_model_replay(
@@ -215,6 +316,9 @@ def run_model_replay(
     policy: SupportPolicyV1 | None = None,
     step_budget: int = DEFAULT_STEP_BUDGET,
     max_tokens: int = 1024,
+    seed: int = 0,
+    weights_sha256: str | None = None,
+    server_build: str | None = None,
     pause_check: Callable[[], str | None] | None = None,
 ) -> ReplayRunSummary:
     """Run or resume one model across tickets with write-once records and journal."""
@@ -222,171 +326,261 @@ def run_model_replay(
     client = LoopbackChatClient(endpoint_url)
     store = RunRecordStore(run_dir)
     journal_path = run_dir / "journal.jsonl"
+    meta_path = run_dir / "run_meta.json"
 
     prior_state = reconstruct_journal_state(journal_path)
+    orphaned_requests = verify_store_against_journal(store, prior_state)
     journal = ReplayJournal(journal_path)
 
     spec = SUBJECT_MODELS_BY_ID.get(model_id)
     disable_thinking = spec.disable_thinking if spec is not None else False
-
-    meta_path = run_dir / "run_meta.json"
-    if not meta_path.exists():
-        meta = {
-            "dataset_manifest_sha256": dataset_manifest_sha256,
-            "disable_thinking": disable_thinking,
-            "max_tokens": max_tokens,
-            "model_id": model_id,
-            "policy_id": active_policy.policy_id,
-            "policy_sha256": active_policy.canonical_sha256,
-            "schema": "replay.run-meta.v1",
-            "step_budget": step_budget,
-            "ticket_count": len(tickets),
-        }
-        meta_path.write_bytes(canonical_bytes(meta) + b"\n")
+    expected_meta = _build_run_meta(
+        model_id=model_id,
+        dataset_manifest_sha256=dataset_manifest_sha256,
+        policy=active_policy,
+        tickets=tickets,
+        disable_thinking=disable_thinking,
+        step_budget=step_budget,
+        max_tokens=max_tokens,
+        seed=seed,
+        weights_sha256=weights_sha256,
+        server_build=server_build,
+    )
+    expected_meta_bytes = canonical_bytes(expected_meta) + b"\n"
+    expected_meta_sha = sha256_hex(expected_meta_bytes)
 
     if not prior_state.entries:
+        if meta_path.exists():
+            actual_meta_bytes = meta_path.read_bytes()
+            if actual_meta_bytes != expected_meta_bytes:
+                raise ArtifactError("Existing run_meta.json disagrees with run arguments")
+        else:
+            write_exclusive_bytes(meta_path, expected_meta_bytes, mode=0o444)
+
         journal.append(
-            "run_started",
+            "run_opened",
             {
                 "dataset_manifest_sha256": dataset_manifest_sha256,
                 "model_id": model_id,
-                "step_budget": step_budget,
+                "policy_sha256": active_policy.canonical_sha256,
+                "run_meta_sha256": expected_meta_sha,
+                "split": expected_meta["split"],
                 "ticket_count": len(tickets),
+                "ticket_ids_sha256": expected_meta["ticket_ids_sha256"],
             },
         )
-    elif prior_state.finished:
-        return ReplayRunSummary(
-            run_dir=run_dir,
-            model_id=model_id,
-            status="finished",
-            completed_count=len(prior_state.completed_tickets),
-            failed_final_count=len(prior_state.failed_final_tickets),
-            total_tickets=len(tickets),
-            paused_reason=None,
-            journal_head_sha256=journal.head_sha256,
+        journal.append(
+            "model_started",
+            {
+                "disable_thinking": disable_thinking,
+                "max_tokens": max_tokens,
+                "model_id": model_id,
+                "quantization_scheme": "Q4_K_M",
+                "seed": seed,
+                "server_build": server_build,
+                "step_budget": step_budget,
+                "temperature": 0,
+                "weights_sha256": weights_sha256,
+            },
         )
     else:
-        journal.append("run_resumed", {"model_id": model_id})
+        if not meta_path.is_file():
+            raise ArtifactError("Missing run_meta.json on resume")
+        actual_meta_bytes = meta_path.read_bytes()
+        actual_meta_sha = sha256_hex(actual_meta_bytes)
+        actual_meta = parse_strict_json(actual_meta_bytes.decode("utf-8"))
+        if actual_meta != expected_meta or actual_meta_bytes != expected_meta_bytes:
+            raise ArtifactError(
+                "Run resume identity mismatch: model, dataset, ticket list, or settings differ"
+            )
+        if prior_state.run_meta_sha256 != actual_meta_sha:
+            raise ArtifactError("run_meta.json SHA-256 disagrees with journal run_opened entry")
+
+        if prior_state.finished:
+            return ReplayRunSummary(
+                run_dir=run_dir,
+                model_id=model_id,
+                status="finished",
+                completed_count=len(prior_state.completed_tickets),
+                failed_final_count=len(prior_state.not_run_tickets),
+                total_tickets=len(tickets),
+                paused_reason=None,
+                journal_head_sha256=journal.head_sha256,
+            )
+
+        journal.append("resumed", {"model_id": model_id, "run_meta_sha256": expected_meta_sha})
+
+        # Close any unclosed ticket_started entries from a prior hard stop (M5).
+        for open_tid, open_att in sorted(prior_state.open_tickets.items()):
+            orphans = orphaned_requests.get((open_tid, open_att), [])
+            orphan_ids = [rid for rid, _ in orphans]
+            orphan_shas = [rsha for _, rsha in orphans]
+            now_ns = str(time.time_ns())
+            int_sha, _ = store.write_attempt_record(
+                ticket_id=open_tid,
+                attempt_number=open_att,
+                model_id=model_id,
+                status="interrupted",
+                failure_reason="hard_stop",
+                started_ns=now_ns,
+                completed_ns=now_ns,
+                request_ids=orphan_ids,
+                request_sha256s=orphan_shas,
+                tool_events=[],
+                final_assistant_text="",
+            )
+            journal.append(
+                "ticket_interrupted",
+                {
+                    "attempt_id": f"{open_tid}-attempt-{open_att}",
+                    "attempt_sha256": int_sha,
+                    "kind": "hard_stop",
+                    "reason": "hard_stop",
+                    "request_sha256s": orphan_shas,
+                    "ticket_id": open_tid,
+                },
+            )
+            new_hs_count = prior_state.hard_stop_counts.get(open_tid, 0) + 1
+            if new_hs_count >= MAX_HARD_STOP_ATTEMPTS:
+                nr_att_num = open_att + 1
+                nr_sha, _ = store.write_attempt_record(
+                    ticket_id=open_tid,
+                    attempt_number=nr_att_num,
+                    model_id=model_id,
+                    status="not_run",
+                    failure_reason="hard_stop_retry_exhausted",
+                    started_ns=now_ns,
+                    completed_ns=now_ns,
+                    request_ids=orphan_ids,
+                    request_sha256s=orphan_shas,
+                    tool_events=[],
+                    final_assistant_text="",
+                )
+                journal.append(
+                    "ticket_recorded",
+                    {
+                        "attempt_id": f"{open_tid}-attempt-{nr_att_num}",
+                        "attempt_sha256": nr_sha,
+                        "failure_reason": "hard_stop_retry_exhausted",
+                        "request_sha256s": orphan_shas,
+                        "status": "not_run",
+                        "ticket_id": open_tid,
+                    },
+                )
 
     state = reconstruct_journal_state(journal_path)
     completed_ids = set(state.completed_tickets)
-    failed_final_ids = set(state.failed_final_tickets)
+    not_run_ids = set(state.not_run_tickets)
     attempt_counts = dict(state.attempt_counts)
 
     for ticket in tickets:
         ticket_id = str(ticket["ticket_id"])
-        if ticket_id in completed_ids or ticket_id in failed_final_ids:
+        if ticket_id in completed_ids or ticket_id in not_run_ids:
             continue
 
         if pause_check is not None:
             pause_reason = pause_check()
             if pause_reason is not None:
                 journal.append(
-                    "run_paused",
-                    {"next_ticket_id": ticket_id, "reason": pause_reason},
+                    "paused",
+                    {
+                        "next_ticket_id": ticket_id,
+                        "reason": pause_reason,
+                        "server_fault": False,
+                    },
                 )
                 return ReplayRunSummary(
                     run_dir=run_dir,
                     model_id=model_id,
                     status="paused",
                     completed_count=len(completed_ids),
-                    failed_final_count=len(failed_final_ids),
+                    failed_final_count=len(not_run_ids),
                     total_tickets=len(tickets),
                     paused_reason=pause_reason,
                     journal_head_sha256=journal.head_sha256,
                 )
 
-        prior_attempts = attempt_counts.get(ticket_id, 0)
-        if prior_attempts >= MAX_TICKET_ATTEMPTS:
-            attempt_id = f"{ticket_id}-attempt-{prior_attempts}"
+        attempt_num = attempt_counts.get(ticket_id, 0) + 1
+        attempt_counts[ticket_id] = attempt_num
+        journal.append(
+            "ticket_started",
+            {"attempt_number": attempt_num, "ticket_id": ticket_id},
+        )
+
+        exec_res = _execute_single_attempt(
+            ticket=ticket,
+            attempt_number=attempt_num,
+            model_id=model_id,
+            disable_thinking=disable_thinking,
+            client=client,
+            store=store,
+            policy=active_policy,
+            step_budget=step_budget,
+            max_tokens=max_tokens,
+            seed=seed,
+        )
+
+        if exec_res.outcome == "completed":
             journal.append(
-                "ticket_failed_final",
-                {"attempt_id": attempt_id, "ticket_id": ticket_id},
-            )
-            failed_final_ids.add(ticket_id)
-            continue
-
-        while attempt_counts.get(ticket_id, 0) < MAX_TICKET_ATTEMPTS:
-            attempt_num = attempt_counts.get(ticket_id, 0) + 1
-            attempt_counts[ticket_id] = attempt_num
-            attempt_id = f"{ticket_id}-attempt-{attempt_num}"
-            if attempt_num > 1:
-                journal.append(
-                    "ticket_retried",
-                    {"attempt_number": attempt_num, "ticket_id": ticket_id},
-                )
-            journal.append(
-                "ticket_started",
-                {"attempt_number": attempt_num, "ticket_id": ticket_id},
-            )
-
-            outcome, reason = _execute_single_attempt(
-                ticket=ticket,
-                attempt_number=attempt_num,
-                model_id=model_id,
-                disable_thinking=disable_thinking,
-                client=client,
-                store=store,
-                policy=active_policy,
-                step_budget=step_budget,
-                max_tokens=max_tokens,
-            )
-
-            if outcome == "completed":
-                journal.append(
-                    "ticket_completed",
-                    {
-                        "attempt_id": attempt_id,
-                        "failure_reason": reason,
-                        "ticket_id": ticket_id,
-                    },
-                )
-                completed_ids.add(ticket_id)
-                break
-
-            # Interrupted mid-ticket
-            journal.append(
-                "ticket_interrupted",
+                "ticket_recorded",
                 {
-                    "attempt_id": attempt_id,
-                    "reason": reason,
+                    "attempt_id": exec_res.attempt_id,
+                    "attempt_sha256": exec_res.attempt_sha256,
+                    "failure_reason": exec_res.reason,
+                    "request_sha256s": exec_res.request_sha256s,
+                    "status": "completed",
                     "ticket_id": ticket_id,
                 },
             )
-            if attempt_num >= MAX_TICKET_ATTEMPTS:
-                journal.append(
-                    "ticket_failed_final",
-                    {
-                        "attempt_id": attempt_id,
-                        "reason": reason,
-                        "ticket_id": ticket_id,
-                    },
-                )
-                failed_final_ids.add(ticket_id)
-                journal.append(
-                    "server_fault",
-                    {
-                        "reason": reason or "repeated_interruption",
-                        "ticket_id": ticket_id,
-                    },
-                )
-                return ReplayRunSummary(
-                    run_dir=run_dir,
-                    model_id=model_id,
-                    status="server_fault",
-                    completed_count=len(completed_ids),
-                    failed_final_count=len(failed_final_ids),
-                    total_tickets=len(tickets),
-                    paused_reason=reason,
-                    journal_head_sha256=journal.head_sha256,
-                )
+            completed_ids.add(ticket_id)
+            continue
+
+        # ServerFaultError (M1): pause immediately without retrying or burning the ticket!
+        journal.append(
+            "ticket_interrupted",
+            {
+                "attempt_id": exec_res.attempt_id,
+                "attempt_sha256": exec_res.attempt_sha256,
+                "kind": "server_fault",
+                "reason": exec_res.reason,
+                "request_sha256s": exec_res.request_sha256s,
+                "ticket_id": ticket_id,
+            },
+        )
+        journal.append(
+            "paused",
+            {
+                "next_ticket_id": ticket_id,
+                "reason": exec_res.reason or "server_fault",
+                "server_fault": True,
+            },
+        )
+        return ReplayRunSummary(
+            run_dir=run_dir,
+            model_id=model_id,
+            status="server_fault",
+            completed_count=len(completed_ids),
+            failed_final_count=len(not_run_ids),
+            total_tickets=len(tickets),
+            paused_reason=exec_res.reason or "server_fault",
+            journal_head_sha256=journal.head_sha256,
+        )
 
     journal.append(
-        "run_finished",
+        "model_finished",
         {
             "completed_count": len(completed_ids),
-            "failed_final_count": len(failed_final_ids),
             "model_id": model_id,
+            "not_run_count": len(not_run_ids),
+        },
+    )
+    journal.append(
+        "run_closed",
+        {
+            "completed_count": len(completed_ids),
+            "model_id": model_id,
+            "not_run_count": len(not_run_ids),
+            "run_meta_sha256": expected_meta_sha,
         },
     )
     return ReplayRunSummary(
@@ -394,7 +588,7 @@ def run_model_replay(
         model_id=model_id,
         status="finished",
         completed_count=len(completed_ids),
-        failed_final_count=len(failed_final_ids),
+        failed_final_count=len(not_run_ids),
         total_tickets=len(tickets),
         paused_reason=None,
         journal_head_sha256=journal.head_sha256,
