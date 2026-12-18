@@ -684,6 +684,8 @@ def test_runner_to_export_to_verify_matrix_and_clean_refusal(
             dataset_manifest_sha256=manifest_sha,
             weights_sha256="ab" * 32,
             server_build="llama-b4800",
+            commitments_path=REPO_ROOT / "commitments" / "pre-replay.json",
+            tickets_dir=TICKETS_DIR,
         )
         b_dir1, ver1 = export_run_bundle(
             run_dir=run1,
@@ -709,6 +711,8 @@ def test_runner_to_export_to_verify_matrix_and_clean_refusal(
             endpoint_url=url,
             tickets=(t0,),
             dataset_manifest_sha256=manifest_sha,
+            commitments_path=REPO_ROOT / "commitments" / "pre-replay.json",
+            tickets_dir=TICKETS_DIR,
         )
         b_dir2, ver2 = export_run_bundle(
             run_dir=run2,
@@ -728,6 +732,8 @@ def test_runner_to_export_to_verify_matrix_and_clean_refusal(
             endpoint_url=url,
             tickets=(t0,),
             dataset_manifest_sha256=manifest_sha,
+            commitments_path=REPO_ROOT / "commitments" / "pre-replay.json",
+            tickets_dir=TICKETS_DIR,
         )
         b_dir3, ver3 = export_run_bundle(
             run_dir=run3,
@@ -885,6 +891,8 @@ def test_runner_to_export_to_verify_matrix_and_clean_refusal(
             endpoint_url=url,
             tickets=(t0,),
             dataset_manifest_sha256=manifest_sha,
+            commitments_path=REPO_ROOT / "commitments" / "pre-replay.json",
+            tickets_dir=TICKETS_DIR,
         )
         refused_root = tmp_path / "b-refused"
         refused_root.mkdir()

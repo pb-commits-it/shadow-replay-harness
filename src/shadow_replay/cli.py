@@ -1,9 +1,10 @@
-"""Command-line interface for shadow-replay-harness (Slices 2-5)."""
+"""Command-line interface for shadow-replay-harness."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import shlex
 import sys
 import tempfile
 from pathlib import Path
@@ -18,6 +19,7 @@ from shadow_replay.canonical import (
     parse_strict_json,
     sha256_hex,
 )
+from shadow_replay.commitments import verify_commitments, write_commitments
 from shadow_replay.compare import ModelComparisonInput, build_comparison
 from shadow_replay.controls import run_and_verify_controls
 from shadow_replay.export import (
@@ -26,6 +28,12 @@ from shadow_replay.export import (
     ticket_score_from_dict,
 )
 from shadow_replay.labeller import label_ticket_record
+from shadow_replay.pilot import run_development_pilot, run_dryrun_pilot_suite
+from shadow_replay.runner.guard import (
+    HostSafetyGuard,
+    ServerLifecycleHooks,
+    run_guarded_cycle,
+)
 from shadow_replay.runner.run import run_model_replay
 from shadow_replay.tickets.generator import (
     generate_dataset,
@@ -93,17 +101,60 @@ def _cmd_controls(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_commitments(args: argparse.Namespace) -> int:
+    out_path = Path(args.commitments_file)
+    tickets_dir = Path(args.tickets_dir)
+    if args.check:
+        doc = verify_commitments(out_path, tickets_dir)
+        print(
+            json.dumps(
+                {
+                    "method_sha256": doc["method_sha256"],
+                    "pilot_rule_sha256": doc["pilot_rule_sha256"],
+                    "policy_sha256": doc["policy"]["sha256"],
+                    "status": "ok",
+                },
+                sort_keys=True,
+            )
+        )
+        return 0
+    doc = write_commitments(out_path, tickets_dir)
+    print(
+        json.dumps(
+            {
+                "method_sha256": doc["method_sha256"],
+                "pilot_rule_sha256": doc["pilot_rule_sha256"],
+                "policy_sha256": doc["policy"]["sha256"],
+                "status": "written",
+            },
+            sort_keys=True,
+        )
+    )
+    return 0
+
+
 def _cmd_run(args: argparse.Namespace) -> int:
     tickets_dir = Path(args.tickets_dir)
     sp: SplitName = "development" if args.split == "development" else "held-out"
     tickets, _, _ = load_frozen_split(tickets_dir, sp)
     manifest_sha = sha256_hex((tickets_dir / "manifest.json").read_bytes())
+    handback = Path(args.handback_file) if args.handback_file else None
+    guard = HostSafetyGuard(
+        handback_signal_path=handback,
+        enforce_backup_window=not args.no_backup_guard,
+        measured_max_ticket_seconds=float(args.max_ticket_seconds),
+        require_meminfo=args.require_meminfo,
+    )
+    commitments_path = Path(args.commitments_file) if sp == "held-out" else None
     summary = run_model_replay(
         run_dir=Path(args.run_dir),
         model_id=args.model,
         endpoint_url=args.endpoint,
         tickets=tickets,
         dataset_manifest_sha256=manifest_sha,
+        pause_check=guard.check_boundary,
+        commitments_path=commitments_path,
+        tickets_dir=tickets_dir if commitments_path is not None else None,
     )
     print(
         json.dumps(
@@ -122,6 +173,96 @@ def _cmd_run(args: argparse.Namespace) -> int:
         return 2
     if summary.status == "server_fault":
         return 3
+    return 0
+
+
+def _cmd_guard(args: argparse.Namespace) -> int:
+    handback = Path(args.handback_file) if args.handback_file else None
+    guard = HostSafetyGuard(
+        handback_signal_path=handback,
+        enforce_backup_window=not args.no_backup_guard,
+        measured_max_ticket_seconds=float(args.max_ticket_seconds),
+        require_meminfo=args.require_meminfo,
+    )
+    if args.check_only:
+        reason = guard.check_boundary()
+        print(
+            json.dumps(
+                {"clear": reason is None, "pause_reason": reason},
+                sort_keys=True,
+            )
+        )
+        return 0 if reason is None else 2
+
+    if not args.run_dir or not args.model or not args.endpoint:
+        raise ArtifactError("--run-dir, --model, and --endpoint are required unless --check-only")
+
+    tickets_dir = Path(args.tickets_dir)
+    sp: SplitName = "development" if args.split == "development" else "held-out"
+    tickets, _, _ = load_frozen_split(tickets_dir, sp)
+    manifest_sha = sha256_hex((tickets_dir / "manifest.json").read_bytes())
+    commitments_path = Path(args.commitments_file) if sp == "held-out" else None
+    hooks = ServerLifecycleHooks(
+        health_url=args.health_url,
+        start_argv=tuple(shlex.split(args.start_cmd)) if args.start_cmd else None,
+        stop_argv=tuple(shlex.split(args.stop_cmd)) if args.stop_cmd else None,
+    )
+    cycle = run_guarded_cycle(
+        guard=guard,
+        hooks=hooks,
+        runner_fn=lambda pause_fn: run_model_replay(
+            run_dir=Path(args.run_dir),
+            model_id=args.model,
+            endpoint_url=args.endpoint,
+            tickets=tickets,
+            dataset_manifest_sha256=manifest_sha,
+            pause_check=pause_fn,
+            commitments_path=commitments_path,
+            tickets_dir=tickets_dir if commitments_path is not None else None,
+        ),
+    )
+    print(
+        json.dumps(
+            {
+                "paused_reason": cycle["paused_reason"],
+                "server_started": cycle["server_started"],
+                "server_stopped": cycle["server_stopped"],
+                "status": cycle["status"],
+            },
+            sort_keys=True,
+        )
+    )
+    if cycle["status"] in ("paused_preflight", "paused"):
+        return 2
+    if cycle["status"] == "server_fault":
+        return 3
+    return 0
+
+
+def _cmd_pilot(args: argparse.Namespace) -> int:
+    tickets_dir = Path(args.tickets_dir)
+    commitments_path = Path(args.commitments_file)
+    if args.dry_run:
+        suite = run_dryrun_pilot_suite(
+            pilot_root=Path(args.pilot_dir),
+            tickets_dir=tickets_dir,
+            commitments_path=commitments_path,
+        )
+        print(json.dumps(suite, sort_keys=True))
+        return 0
+
+    if not args.model or not args.endpoint:
+        raise ArtifactError("--model and --endpoint are required unless --dry-run is set")
+    guard = HostSafetyGuard(enforce_backup_window=not args.no_backup_guard)
+    receipt = run_development_pilot(
+        pilot_dir=Path(args.pilot_dir),
+        tickets_dir=tickets_dir,
+        model_id=args.model,
+        endpoint_url=args.endpoint,
+        commitments_path=commitments_path,
+        guard=guard,
+    )
+    print(json.dumps(receipt, sort_keys=True))
     return 0
 
 
@@ -350,13 +491,51 @@ def build_parser() -> argparse.ArgumentParser:
     p_controls.add_argument("--check", action="store_true", default=True)
     p_controls.set_defaults(func=_cmd_controls)
 
+    p_commit = sub.add_parser("commitments", help="Write or verify pre-replay commitments")
+    p_commit.add_argument("--commitments-file", default="commitments/pre-replay.json")
+    p_commit.add_argument("--tickets-dir", default="data/tickets")
+    p_commit.add_argument("--check", action="store_true")
+    p_commit.set_defaults(func=_cmd_commitments)
+
     p_run = sub.add_parser("run", help="Execute resumable loopback replay")
     p_run.add_argument("--run-dir", required=True)
     p_run.add_argument("--tickets-dir", default="data/tickets")
+    p_run.add_argument("--commitments-file", default="commitments/pre-replay.json")
     p_run.add_argument("--model", required=True)
     p_run.add_argument("--endpoint", required=True)
     p_run.add_argument("--split", choices=("held-out", "development"), default="held-out")
+    p_run.add_argument("--handback-file")
+    p_run.add_argument("--max-ticket-seconds", type=float, default=0.0)
+    p_run.add_argument("--no-backup-guard", action="store_true")
+    p_run.add_argument("--require-meminfo", action="store_true")
     p_run.set_defaults(func=_cmd_run)
+
+    p_guard = sub.add_parser("guard", help="Check or supervise guarded replay execution")
+    p_guard.add_argument("--check-only", action="store_true")
+    p_guard.add_argument("--run-dir")
+    p_guard.add_argument("--tickets-dir", default="data/tickets")
+    p_guard.add_argument("--commitments-file", default="commitments/pre-replay.json")
+    p_guard.add_argument("--model")
+    p_guard.add_argument("--endpoint")
+    p_guard.add_argument("--split", choices=("held-out", "development"), default="held-out")
+    p_guard.add_argument("--handback-file")
+    p_guard.add_argument("--max-ticket-seconds", type=float, default=0.0)
+    p_guard.add_argument("--no-backup-guard", action="store_true")
+    p_guard.add_argument("--require-meminfo", action="store_true")
+    p_guard.add_argument("--health-url")
+    p_guard.add_argument("--start-cmd")
+    p_guard.add_argument("--stop-cmd")
+    p_guard.set_defaults(func=_cmd_guard)
+
+    p_pilot = sub.add_parser("pilot", help="Run 10-ticket development split pilot")
+    p_pilot.add_argument("--pilot-dir", required=True)
+    p_pilot.add_argument("--tickets-dir", default="data/tickets")
+    p_pilot.add_argument("--commitments-file", default="commitments/pre-replay.json")
+    p_pilot.add_argument("--model")
+    p_pilot.add_argument("--endpoint")
+    p_pilot.add_argument("--dry-run", action="store_true")
+    p_pilot.add_argument("--no-backup-guard", action="store_true")
+    p_pilot.set_defaults(func=_cmd_pilot)
 
     p_export = sub.add_parser("export", help="Export run to content-addressed bundle")
     p_export.add_argument("--run-dir", required=True)

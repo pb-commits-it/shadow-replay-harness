@@ -70,6 +70,7 @@ def _execute_single_attempt(
     step_budget: int,
     max_tokens: int,
     seed: int = 0,
+    pause_check: Callable[[], str | None] | None = None,
 ) -> _AttemptExecutionResult:
     """Run one attempt of a ticket, returning content-addressed attempt + request digests."""
     ticket_id = str(ticket["ticket_id"])
@@ -83,6 +84,31 @@ def _execute_single_attempt(
     attempt_started_ns = str(time.time_ns())
 
     for step_idx in range(step_budget):
+        if step_idx > 0 and pause_check is not None:
+            mid_reason = pause_check()
+            if mid_reason is not None:
+                attempt_completed_ns = str(time.time_ns())
+                att_sha, _ = store.write_attempt_record(
+                    ticket_id=ticket_id,
+                    attempt_number=attempt_number,
+                    model_id=model_id,
+                    status="interrupted",
+                    failure_reason=mid_reason,
+                    started_ns=attempt_started_ns,
+                    completed_ns=attempt_completed_ns,
+                    request_ids=request_ids,
+                    request_sha256s=request_sha256s,
+                    tool_events=[ev.to_dict() for ev in backend.events],
+                    final_assistant_text=final_text,
+                )
+                return _AttemptExecutionResult(
+                    outcome="paused_mid_ticket",
+                    reason=mid_reason,
+                    attempt_id=attempt_id,
+                    attempt_sha256=att_sha,
+                    request_sha256s=request_sha256s,
+                )
+
         req_id = f"{ticket_id}-{model_id}-a{attempt_number}-s{step_idx + 1:02d}"
         try:
             turn = client.stream_chat_completion(
@@ -275,6 +301,7 @@ def _build_run_meta(
     *,
     model_id: str,
     dataset_manifest_sha256: str,
+    commitments_sha256: str | None,
     policy: SupportPolicyV1,
     tickets: tuple[dict[str, Any], ...],
     disable_thinking: bool,
@@ -288,6 +315,7 @@ def _build_run_meta(
     split_label = "held-out" if touches_held_out else "development"
     ticket_ids = [str(t["ticket_id"]) for t in tickets]
     return {
+        "commitments_sha256": commitments_sha256,
         "dataset_manifest_sha256": dataset_manifest_sha256,
         "disable_thinking": disable_thinking,
         "max_tokens": max_tokens,
@@ -321,9 +349,37 @@ def run_model_replay(
     weights_sha256: str | None = None,
     server_build: str | None = None,
     pause_check: Callable[[], str | None] | None = None,
+    commitments_path: Path | None = None,
+    tickets_dir: Path | None = None,
 ) -> ReplayRunSummary:
     """Run or resume one model across tickets with write-once records and journal."""
     active_policy = policy or load_support_policy()
+    touches_held_out = any(t.get("split") == "held-out" for t in tickets)
+    commitments_sha256: str | None = None
+    if touches_held_out or commitments_path is not None:
+        if commitments_path is None or tickets_dir is None:
+            raise ArtifactError(
+                "Held-out replay refuses to start without commitments_path and tickets_dir"
+            )
+        from shadow_replay.commitments import verify_commitments
+
+        verified_commitments = verify_commitments(commitments_path, tickets_dir)
+        if verified_commitments["dataset"]["manifest_sha256"] != dataset_manifest_sha256:
+            raise ArtifactError("dataset_manifest_sha256 does not match pre-registered commitments")
+        committed_models = {str(m["model_id"]) for m in verified_commitments["models"]}
+        if model_id not in committed_models:
+            raise ArtifactError(
+                f"Model {model_id!r} is not in pre-registered commitments: "
+                f"{sorted(committed_models)}"
+            )
+        if step_budget != int(verified_commitments["step_budget"]):
+            raise ArtifactError("step_budget differs from pre-registered commitments")
+        if max_tokens != int(verified_commitments["method"]["max_tokens"]):
+            raise ArtifactError("max_tokens differs from pre-registered commitments")
+        if seed != 0:
+            raise ArtifactError("seed differs from pre-registered greedy decoding commitment")
+        commitments_sha256 = sha256_hex(commitments_path.read_bytes())
+
     client = LoopbackChatClient(endpoint_url)
     store = RunRecordStore(run_dir)
     journal_path = run_dir / "journal.jsonl"
@@ -341,6 +397,7 @@ def run_model_replay(
     expected_meta = _build_run_meta(
         model_id=model_id,
         dataset_manifest_sha256=dataset_manifest_sha256,
+        commitments_sha256=commitments_sha256,
         policy=active_policy,
         tickets=tickets,
         disable_thinking=disable_thinking,
@@ -364,6 +421,7 @@ def run_model_replay(
         journal.append(
             "run_opened",
             {
+                "commitments_sha256": commitments_sha256,
                 "dataset_manifest_sha256": dataset_manifest_sha256,
                 "model_id": model_id,
                 "policy_sha256": active_policy.canonical_sha256,
@@ -436,7 +494,12 @@ def run_model_replay(
                 o_kind = (
                     "hard_stop"
                     if o_reason == "hard_stop"
-                    else ("guard_pause" if o_reason == "low_memory" else "server_fault")
+                    else (
+                        "guard_pause"
+                        if o_reason
+                        in {"low_memory", "card_handback", "backup_window", "meminfo_unavailable"}
+                        else "server_fault"
+                    )
                 )
                 journal.append(
                     "ticket_interrupted",
@@ -571,6 +634,7 @@ def run_model_replay(
             step_budget=step_budget,
             max_tokens=max_tokens,
             seed=seed,
+            pause_check=pause_check,
         )
 
         if exec_res.outcome == "completed":
@@ -587,6 +651,37 @@ def run_model_replay(
             )
             completed_ids.add(ticket_id)
             continue
+
+        if exec_res.outcome == "paused_mid_ticket":
+            journal.append(
+                "ticket_interrupted",
+                {
+                    "attempt_id": exec_res.attempt_id,
+                    "attempt_sha256": exec_res.attempt_sha256,
+                    "kind": "guard_pause",
+                    "reason": exec_res.reason,
+                    "request_sha256s": exec_res.request_sha256s,
+                    "ticket_id": ticket_id,
+                },
+            )
+            journal.append(
+                "paused",
+                {
+                    "next_ticket_id": ticket_id,
+                    "reason": exec_res.reason or "low_memory",
+                    "server_fault": False,
+                },
+            )
+            return ReplayRunSummary(
+                run_dir=run_dir,
+                model_id=model_id,
+                status="paused",
+                completed_count=len(completed_ids),
+                failed_final_count=len(not_run_ids),
+                total_tickets=len(tickets),
+                paused_reason=exec_res.reason or "low_memory",
+                journal_head_sha256=journal.head_sha256,
+            )
 
         # ServerFaultError (M1): pause immediately without retrying or burning the ticket!
         journal.append(
