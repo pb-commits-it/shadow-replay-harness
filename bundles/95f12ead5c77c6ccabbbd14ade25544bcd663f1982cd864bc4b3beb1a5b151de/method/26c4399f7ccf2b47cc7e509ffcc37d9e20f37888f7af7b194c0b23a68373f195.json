@@ -1,0 +1,1 @@
+{"approval_rule":"amount_cents >= threshold_cents waits for a person","client":"Cotter & Key","currency":"USD","fictional_client":true,"operations":["credit","return"],"policy_id":"support-policy.v1","return_window_days":30,"synthetic":true,"threshold_cents":50000,"threshold_display":"$500.00","threshold_inclusive":true,"version":"1.0.0"}

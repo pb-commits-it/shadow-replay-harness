@@ -1,15 +1,29 @@
-"""Command-line interface for shadow-replay-harness (Slices 2-4)."""
+"""Command-line interface for shadow-replay-harness (Slices 2-5)."""
 
 from __future__ import annotations
 
 import argparse
 import json
 import sys
+import tempfile
 from pathlib import Path
 
+from fieldkit.recorded import verify as verify_bundle
+
 from shadow_replay.agent.policy import load_support_policy
-from shadow_replay.canonical import ArtifactError, canonical_bytes, sha256_hex
+from shadow_replay.canonical import (
+    ArtifactError,
+    canonical_bytes,
+    parse_strict_json,
+    sha256_hex,
+)
+from shadow_replay.compare import ModelComparisonInput, build_comparison
 from shadow_replay.controls import run_and_verify_controls
+from shadow_replay.export import (
+    build_prereplay_bundle_suite,
+    export_run_bundle,
+    ticket_score_from_dict,
+)
 from shadow_replay.labeller import label_ticket_record
 from shadow_replay.runner.run import run_model_replay
 from shadow_replay.tickets.generator import (
@@ -110,6 +124,146 @@ def _cmd_run(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_export(args: argparse.Namespace) -> int:
+    bundle_dir, verified = export_run_bundle(
+        run_dir=Path(args.run_dir),
+        tickets_dir=Path(args.tickets_dir),
+        bundles_root=Path(args.bundles_root),
+        recorded=bool(args.recorded),
+        source_commit=args.source_commit,
+        build_commit=args.build_commit,
+        recorded_at=args.recorded_at,
+    )
+    print(
+        json.dumps(
+            {
+                "bundle_dir": str(bundle_dir),
+                "manifest_sha256": verified.manifest_sha256,
+                "schema": verified.manifest["schema"],
+                "status": "ok",
+            },
+            sort_keys=True,
+        )
+    )
+    return 0
+
+
+def _cmd_prereplay_suite(args: argparse.Namespace) -> int:
+    with tempfile.TemporaryDirectory() as tmp:
+        index = build_prereplay_bundle_suite(
+            tickets_dir=Path(args.tickets_dir),
+            bundles_root=Path(args.bundles_root),
+            comparisons_dir=Path(args.comparisons_dir),
+            scratch_runs_root=Path(tmp),
+            source_commit=args.source_commit,
+            build_commit=args.build_commit,
+        )
+    print(
+        json.dumps(
+            {"status": "written", "subject_models": len(index["subject_models"])},
+            sort_keys=True,
+        )
+    )
+    return 0
+
+
+def _cmd_verify(args: argparse.Namespace) -> int:
+    bundles_root = Path(args.bundles_root)
+    latest_path = bundles_root / "latest.json"
+    if not latest_path.is_file():
+        raise ArtifactError(f"Missing bundles index: {latest_path}")
+    latest = parse_strict_json(latest_path.read_text(encoding="utf-8"))
+    if not isinstance(latest, dict) or latest.get("schema") != "support.bundles-index.v1":
+        raise ArtifactError("Invalid bundles/latest.json schema")
+
+    manifests_checked: list[str] = []
+    for sub_dir in sorted(p for p in bundles_root.iterdir() if p.is_dir()):
+        m_path = sub_dir / "manifest.json"
+        if not m_path.is_file():
+            raise ArtifactError(f"Bundle directory missing manifest.json: {sub_dir}")
+        verified = verify_bundle(m_path)
+        if verified.manifest_sha256 != sub_dir.name:
+            raise ArtifactError(
+                f"Bundle dir {sub_dir.name} != manifest sha256 {verified.manifest_sha256}"
+            )
+        manifests_checked.append(verified.manifest_sha256)
+
+    if not manifests_checked:
+        raise ArtifactError("No bundles found to verify")
+
+    expected_shas = {str(entry["manifest_sha256"]) for entry in latest["subject_models"]} | {
+        str(latest["walkthrough"]["manifest_sha256"])
+    }
+    if not expected_shas.issubset(set(manifests_checked)):
+        raise ArtifactError("bundles/latest.json references missing bundle directory")
+
+    print(
+        json.dumps(
+            {"bundles_verified": len(manifests_checked), "status": "ok"},
+            sort_keys=True,
+        )
+    )
+    return 0
+
+
+def _cmd_compare(args: argparse.Namespace) -> int:
+    bundles_root = Path(args.bundles_root)
+    comp_path = Path(args.comparison_file)
+    latest = parse_strict_json((bundles_root / "latest.json").read_text(encoding="utf-8"))
+
+    comp_inputs: list[ModelComparisonInput] = []
+    all_recorded = True
+    for entry in latest["subject_models"]:
+        m_id = str(entry["model_id"])
+        m_sha = str(entry["manifest_sha256"])
+        verified = verify_bundle(bundles_root / m_sha / "manifest.json")
+        is_rec = bool(verified.manifest["labels"]["recorded"])
+        if not is_rec:
+            all_recorded = False
+        raw_idx = parse_strict_json(
+            verified.read(verified.manifest["evaluation"]["raw"]["file"]).decode("utf-8")
+        )
+        scores_doc = parse_strict_json(verified.read(raw_idx["scores"]["file"]).decode("utf-8"))
+        scores = tuple(ticket_score_from_dict(s) for s in scores_doc["items"])
+        not_run_cnt = int(verified.manifest["evaluation"]["aggregates"]["not_run"])
+        if not_run_cnt == len(scores):
+            status = "not_run"
+            reason: str | None = "Awaiting execution on one 12 GB RTX 5070."
+        elif is_rec:
+            status = "recorded"
+            reason = None
+        else:
+            status = "example"
+            reason = None
+        comp_inputs.append(
+            ModelComparisonInput(
+                model_id=m_id,
+                bundle_sha256=m_sha,
+                status=status,
+                scores=scores,
+                not_run_reason=reason,
+            )
+        )
+
+    recomputed = build_comparison(tuple(comp_inputs), recorded=all_recorded)
+    if args.check:
+        actual = parse_strict_json(comp_path.read_text(encoding="utf-8"))
+        if actual != recomputed:
+            raise ArtifactError("Paired comparison artifact does not match bundles")
+        print(
+            json.dumps(
+                {"recorded": recomputed["recorded"], "status": "ok"},
+                sort_keys=True,
+            )
+        )
+        return 0
+
+    comp_path.parent.mkdir(parents=True, exist_ok=True)
+    comp_path.write_bytes(canonical_bytes(recomputed) + b"\n")
+    print(json.dumps({"recorded": recomputed["recorded"], "status": "written"}, sort_keys=True))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="shadow-replay")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -136,6 +290,34 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--endpoint", required=True)
     p_run.add_argument("--split", choices=("held-out", "development"), default="held-out")
     p_run.set_defaults(func=_cmd_run)
+
+    p_export = sub.add_parser("export", help="Export run to content-addressed bundle")
+    p_export.add_argument("--run-dir", required=True)
+    p_export.add_argument("--tickets-dir", default="data/tickets")
+    p_export.add_argument("--bundles-root", default="bundles")
+    p_export.add_argument("--recorded", action="store_true")
+    p_export.add_argument("--recorded-at")
+    p_export.add_argument("--source-commit", default="0" * 40)
+    p_export.add_argument("--build-commit", default="0" * 40)
+    p_export.set_defaults(func=_cmd_export)
+
+    p_suite = sub.add_parser("prereplay-suite", help="Build pre-replay example bundles")
+    p_suite.add_argument("--tickets-dir", default="data/tickets")
+    p_suite.add_argument("--bundles-root", default="bundles")
+    p_suite.add_argument("--comparisons-dir", default="comparisons")
+    p_suite.add_argument("--source-commit", default="0" * 40)
+    p_suite.add_argument("--build-commit", default="0" * 40)
+    p_suite.set_defaults(func=_cmd_prereplay_suite)
+
+    p_verify = sub.add_parser("verify", help="Verify all exported bundles")
+    p_verify.add_argument("--bundles-root", default="bundles")
+    p_verify.set_defaults(func=_cmd_verify)
+
+    p_comp = sub.add_parser("compare", help="Compute or verify 3-model comparison")
+    p_comp.add_argument("--bundles-root", default="bundles")
+    p_comp.add_argument("--comparison-file", default="comparisons/latest.json")
+    p_comp.add_argument("--check", action="store_true")
+    p_comp.set_defaults(func=_cmd_compare)
 
     return parser
 

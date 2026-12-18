@@ -16,6 +16,9 @@ dependencies = [
 [project.scripts]
 shadow-replay = "shadow_replay.cli:main"
 
+[project.entry-points."fieldkit.recorded_methods"]
+"support.ticket-score.v1" = "shadow_replay.verify_plugin:verify_support_ticket_score_v1"
+
 [dependency-groups]
 dev = [
     "ruff==0.17.8",

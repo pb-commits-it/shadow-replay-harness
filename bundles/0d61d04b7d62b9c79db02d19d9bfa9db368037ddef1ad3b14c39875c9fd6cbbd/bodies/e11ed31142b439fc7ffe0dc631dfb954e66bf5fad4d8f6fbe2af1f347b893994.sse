@@ -1,0 +1,6 @@
+data: {"choices": [{"delta": {"content": "Completed structured workflow for T-0076.", "role": "assistant"}, "finish_reason": null, "index": 0}], "id": "step-T-0076-attempt-1-4"}
+
+data: {"choices": [{"delta": {}, "finish_reason": "stop", "index": 0}], "id": "step-T-0076-attempt-1-4", "usage": {"completion_tokens": 20, "prompt_tokens": 540, "total_tokens": 560}}
+
+data: [DONE]
+

@@ -1,0 +1,6 @@
+data: {"choices": [{"delta": {"role": "assistant", "tool_calls": [{"function": {"arguments": "{\"order_id\": \"SO-800839\"}", "name": "lookup_order"}, "id": "call_t0076_0", "index": 0, "type": "function"}]}, "finish_reason": null, "index": 0}], "id": "step-T-0076-attempt-1-0"}
+
+data: {"choices": [{"delta": {}, "finish_reason": "tool_calls", "index": 0}], "id": "step-T-0076-attempt-1-0", "usage": {"completion_tokens": 28, "prompt_tokens": 320, "total_tokens": 348}}
+
+data: [DONE]
+
