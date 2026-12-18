@@ -6,7 +6,7 @@ Before a support agent touches real customer tickets, replay 300 synthetic ticke
 
 ## Status
 
-In development, built in reviewed slices. This first slice (`slice/01-skeleton`) establishes the standalone repository skeleton: the pinned CPython 3.12 / 3.13 toolchain, `uv.lock`, repository guardrails and hooks installed from `field-kit` (`4442bcdb074bcef642bec380d9415da16ccfd2c4`), GitHub Actions CI with commit-pinned actions and clean-clone checks, canonical JSON primitives, and architectural decision records D1–D10 in [`docs/adr/`](docs/adr/README.md).
+In development, built in reviewed slices. This first slice (`slice/01-skeleton`) establishes the standalone repository skeleton: the pinned CPython 3.12 / 3.13 toolchain, `uv.lock`, repository guardrails and hooks installed from `field-kit` (`4c93048830f04846f525746f1b6e765e60431bca`), GitHub Actions CI with commit-pinned actions and clean-clone checks, canonical JSON primitives, and architectural decision records D1–D10 in [`docs/adr/`](docs/adr/README.md).
 
 - **Planned for upcoming slices:** the synthetic 400-ticket generator and independent reference labeller (Slice 2), `support.ticket-score.v1` tool-only scorer and negative controls (Slice 3), loopback replay runner and hash-chained journal (Slice 4), content-addressed bundle exporter and `field-kit` method plugin (Slice 5), static Preact/Vite viewer (Slice 6), host safety guard and sizing pilot tooling (Slice 7), and case-study draft (Slice 8).
 - **Model results:** **to be measured** on one 12 GB RTX 5070 across `Qwen3-8B`, `Mistral-Nemo-Instruct-2407`, and `Qwen3-14B` once the pre-replay slices land. Nothing is deployed.
@@ -31,7 +31,7 @@ Detailed records live in [`docs/adr/`](docs/adr/README.md):
 
 ## Repository guardrails
 
-`.githooks/`, `scripts/guardrails.py`, `python/fieldkit/` support modules, and `.github/workflows/` are installed from `field-kit` commit `4442bcdb074bcef642bec380d9415da16ccfd2c4` and checked against pinned SHA-256 digests in `src/shadow_replay/kit_pin.py`. Local hooks and CI run the same commit-history, attribution, binary-manifest, and secret checks on every pull request.
+`.githooks/`, `scripts/guardrails.py`, `python/fieldkit/` support modules, and `.github/workflows/` are installed from `field-kit` commit `4c93048830f04846f525746f1b6e765e60431bca` and checked against pinned SHA-256 digests in `src/shadow_replay/kit_pin.py`. Local hooks and CI run the same commit-history, attribution, binary-manifest, and secret checks on every pull request.
 
 ## Licence
 

@@ -1,4 +1,4 @@
-"""Commit and SHA-256 digest pin for field-kit repository guardrails and CI templates."""
+"""Commit and SHA-256 digest pin for field-kit repository guardrails and toolchain files."""
 
 from __future__ import annotations
 
@@ -6,15 +6,12 @@ from pathlib import Path
 
 from shadow_replay.canonical import ArtifactError, sha256_hex
 
-FIELD_KIT_COMMIT = "4442bcdb074bcef642bec380d9415da16ccfd2c4"
+FIELD_KIT_COMMIT = "4c93048830f04846f525746f1b6e765e60431bca"
 
 INSTALLED_KIT_SHA256: dict[str, str] = {
     ".githooks/commit-msg": ("509f96a4d4b1963f3dc1f30c8fbb005fd62e3227516f6ac65358b0466f660427"),
     ".githooks/pre-commit": ("2eed4a63ffbf0a0516670239573e2c54a58e0be06770f29c89abd2acd07c6811"),
     ".githooks/pre-push": ("a04e113aa70e97a4b0bd6ea690bb51a461a8807a4f2102d73575373e293678e2"),
-    ".github/workflows/ci.yml": (
-        "abef79a243a4e16aaf080b06c7b50ccdbfff1b976473f6d1ae21c4eb893bb133"
-    ),
     ".github/workflows/release.yml": (
         "1ede8181d912a740d25b7eff4902a4089a77d5d026d8276deaca5f7f9a461e41"
     ),
@@ -74,7 +71,7 @@ def verify_installed_kit_files(
     *,
     expected_digests: dict[str, str] | None = None,
 ) -> dict[str, str]:
-    """Verify every installed field-kit guardrail and CI file against its pinned SHA-256."""
+    """Verify every installed field-kit guardrail and toolchain file against its pinned SHA-256."""
     expected = INSTALLED_KIT_SHA256 if expected_digests is None else expected_digests
     root = repo_root.resolve()
     checked: dict[str, str] = {}

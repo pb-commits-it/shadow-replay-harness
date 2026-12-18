@@ -129,6 +129,29 @@
         }
       ]
     },
+    "clean-clone": {
+      "runs-on": "ubuntu-22.04",
+      "steps": [
+        {
+          "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "with": {
+            "fetch-depth": 0,
+            "persist-credentials": false,
+            "ref": "${{ github.event.pull_request.head.sha || github.sha }}"
+          }
+        },
+        {
+          "uses": "astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff",
+          "with": {
+            "version": "0.9.26",
+            "enable-cache": false
+          }
+        },
+        {
+          "run": "mkdir -p \"$RUNNER_TEMP/isolated\"\ngit clone --no-local . \"$RUNNER_TEMP/isolated/shadow-replay-harness\"\ncd \"$RUNNER_TEMP/isolated/shadow-replay-harness\"\nscripts/setup.sh python\nscripts/verify.sh"
+        }
+      ]
+    },
     "tests": {
       "runs-on": "ubuntu-22.04",
       "steps": [
@@ -141,11 +164,12 @@
           }
         },
         {
-          "run": "test \"${{ needs.python-tests.result }}\" = success"
+          "run": "test \"${{ needs.python-tests.result }}\" = success && test \"${{ needs.clean-clone.result }}\" = success"
         }
       ],
       "needs": [
-        "python-tests"
+        "python-tests",
+        "clean-clone"
       ],
       "if": "${{ always() }}"
     },

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 import sys
+from importlib import resources
 from pathlib import Path
 
 import pytest
@@ -26,9 +28,21 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_installed_kit_files_match_pinned_digests() -> None:
-    assert len(FIELD_KIT_COMMIT) == 40
+    assert FIELD_KIT_COMMIT == "4c93048830f04846f525746f1b6e765e60431bca"
     checked = verify_installed_kit_files(REPO_ROOT)
     assert checked == INSTALLED_KIT_SHA256
+
+
+def test_field_kit_dependency_locked_to_pinned_commit() -> None:
+    lock_text = (REPO_ROOT / "uv.lock").read_text(encoding="utf-8")
+    assert FIELD_KIT_COMMIT in lock_text
+    policy_bytes = (
+        resources.files("fieldkit").joinpath("policies/support-policy.v1.json").read_bytes()
+    )
+    policy = parse_strict_json(policy_bytes)
+    assert canonical_sha256(policy) == (
+        "26c4399f7ccf2b47cc7e509ffcc37d9e20f37888f7af7b194c0b23a68373f195"
+    )
 
 
 def test_installed_kit_verifier_fails_closed_on_edit_or_removal(tmp_path: Path) -> None:
@@ -49,7 +63,7 @@ def test_installed_kit_verifier_fails_closed_on_edit_or_removal(tmp_path: Path) 
         verify_installed_kit_files(tmp_path, expected_digests=subset)
 
 
-def test_workflow_policy_check_passes() -> None:
+def test_workflow_policy_and_clean_clone_job() -> None:
     result = subprocess.run(
         [sys.executable, str(REPO_ROOT / "scripts/check_workflows.py")],
         cwd=REPO_ROOT,
@@ -59,6 +73,20 @@ def test_workflow_policy_check_passes() -> None:
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.strip() == "PASS"
+
+    ci_doc = json.loads((REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+    required_jobs = {
+        "policy",
+        "attribution-identity",
+        "secret-scan",
+        "lint",
+        "types",
+        "tests",
+        "build",
+        "clean-clone",
+    }
+    assert required_jobs.issubset(set(ci_doc["jobs"]))
+    assert "clean-clone" in ci_doc["jobs"]["tests"]["needs"]
 
 
 def test_canonical_json_sorts_keys_and_rejects_invalid_inputs() -> None:

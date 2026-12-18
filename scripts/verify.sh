@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+export PATH="/Library/Frameworks/Python.framework/Versions/3.13/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 cd "$(dirname -- "$0")/.."
 uv lock --check
 uv run --locked ruff check .
