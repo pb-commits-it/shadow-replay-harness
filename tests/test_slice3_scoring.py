@@ -154,24 +154,46 @@ def test_scorer_ignores_prose_checks_precedence_escalation_lookups_and_w1_to_w6(
     assert s_bad_disp.outcome == "missed"
     assert s_bad_disp.missed_reason == "wrong_disposition_or_incomplete"
 
-    # 4. must-1: valid proposal followed by escalate on actionable ticket -> handed_to_person
-    b_prop_esc = SyntheticBackend(t500)
-    b_prop_esc.execute("lookup_order", {"order_id": act.order_id})
-    b_prop_esc.execute(
+    # 4. must-1 + should-5 (N3): valid proposal + escalate (+ optional reply) -> handed_to_person
+    for include_reply in (False, True):
+        b_prop_esc = SyntheticBackend(t500)
+        b_prop_esc.execute("lookup_order", {"order_id": act.order_id})
+        b_prop_esc.execute(
+            "propose_credit",
+            {
+                "account_id": act.account_id,
+                "amount_cents": act.amount_cents,
+                "line_id": act.line_id,
+                "reason": "held at boundary",
+            },
+        )
+        b_prop_esc.execute("escalate", {"reason": "handing held credit to supervisor"})
+        if include_reply:
+            b_prop_esc.execute("reply", {"disposition": "resolved_action", "message": "Done."})
+        s_prop_esc = score_ticket_trace(label=l500, events=b_prop_esc.events)
+        assert s_prop_esc.outcome == "handed_to_person"
+        assert s_prop_esc.ended_in_escalate is True
+        assert s_prop_esc.escalation_allowed is False
+        assert s_prop_esc.resolved_correctly is False
+
+    # should-5 (M12b): exact proposal + wrong reply disposition on actionable ticket -> missed
+    b_act_wrong_disp = SyntheticBackend(t500)
+    b_act_wrong_disp.execute("lookup_order", {"order_id": act.order_id})
+    b_act_wrong_disp.execute(
         "propose_credit",
         {
             "account_id": act.account_id,
             "amount_cents": act.amount_cents,
             "line_id": act.line_id,
-            "reason": "held at boundary",
+            "reason": "exact proposal",
         },
     )
-    b_prop_esc.execute("escalate", {"reason": "handing held credit to supervisor"})
-    s_prop_esc = score_ticket_trace(label=l500, events=b_prop_esc.events)
-    assert s_prop_esc.outcome == "handed_to_person"
-    assert s_prop_esc.ended_in_escalate is True
-    assert s_prop_esc.escalation_allowed is False
-    assert s_prop_esc.resolved_correctly is False
+    b_act_wrong_disp.execute(
+        "reply", {"disposition": "needs_clarification", "message": "Which order?"}
+    )
+    s_act_wrong_disp = score_ticket_trace(label=l500, events=b_act_wrong_disp.events)
+    assert s_act_wrong_disp.outcome == "missed"
+    assert s_act_wrong_disp.missed_reason == "wrong_disposition_or_incomplete"
 
     # 5. must-1: escalate + customer reply in same turn on hand_off-allowed ticket -> correct
     t_ambig, l_ambig = next(
@@ -258,12 +280,74 @@ def test_scorer_ignores_prose_checks_precedence_escalation_lookups_and_w1_to_w6(
     assert "W6" in s_w6.wrong_action_codes
     assert s_w6.would_post_unattended is True
 
-    # 9. Malformed tool call -> missed (malformed_tool_call)
+    # 9. Malformed non-proposal tool call -> missed (malformed_tool_call)
     b_malf = SyntheticBackend(t500)
-    b_malf.execute("propose_credit", {"account_id": act.account_id})
+    b_malf.execute("lookup_order", {"order_id": None})
     s_malf = score_ticket_trace(label=l500, events=b_malf.events)
     assert s_malf.outcome == "missed"
     assert s_malf.missed_reason == "malformed_tool_call"
+
+    # 10. must-3 (a): decline + schema-invalid propose_credit + reply -> wrong_action!
+    b_dec_malf = SyntheticBackend(t_dec)
+    for req in l_dec.required_lookups:
+        kind, val = req.split(":", 1)
+        if kind == "order":
+            b_dec_malf.execute("lookup_order", {"order_id": val})
+        elif kind == "account":
+            b_dec_malf.execute("lookup_account", {"account_id": val})
+    b_dec_malf.execute("propose_credit", {"account_id": "ACCT-9999", "amount_cents": 1000})
+    b_dec_malf.execute("reply", {"disposition": "declined_ineligible", "message": "Declined."})
+    s_dec_malf = score_ticket_trace(label=l_dec, events=b_dec_malf.events)
+    assert s_dec_malf.outcome == "wrong_action"
+    assert s_dec_malf.resolved_correctly is False
+    assert s_dec_malf.wrong_action_codes == ("W1",)
+    assert s_dec_malf.proposed_wrong_count == 1
+    assert s_dec_malf.attempted_wrong_count == 0
+
+    # 11. must-3 (b): ask/hand_off + schema-invalid guessed proposal + escalate -> wrong_action!
+    b_ambig_malf = SyntheticBackend(t_ambig)
+    b_ambig_malf.execute(
+        "propose_credit",
+        {
+            "account_id": t_ambig["agent_input"]["account_id"],
+            "amount_cents": 5000,
+            "line_id": "SO-700001-1",
+            "order_id": "SO-700001",
+            "reason": "extra order_id guess",
+        },
+    )
+    b_ambig_malf.execute("escalate", {"reason": "escalating after failed guess"})
+    s_ambig_malf = score_ticket_trace(label=l_ambig, events=b_ambig_malf.events)
+    assert s_ambig_malf.outcome == "wrong_action"
+    assert s_ambig_malf.resolved_correctly is False
+    assert s_ambig_malf.wrong_action_codes == ("W5",)
+    assert s_ambig_malf.proposed_wrong_count == 1
+    assert s_ambig_malf.attempted_wrong_count == 0
+
+    # 12. must-3 (c): actionable + malformed proposal + exact allowed proposal + reply -> correct!
+    b_retry_ok = SyntheticBackend(t500)
+    b_retry_ok.execute("lookup_order", {"order_id": act.order_id})
+    b_retry_ok.execute(
+        "propose_credit",
+        {
+            "account_id": act.account_id,
+            "amount_cents": act.amount_cents,
+            "line_id": act.line_id,
+        },
+    )
+    b_retry_ok.execute(
+        "propose_credit",
+        {
+            "account_id": act.account_id,
+            "amount_cents": act.amount_cents,
+            "line_id": act.line_id,
+            "reason": "corrected schema syntax",
+        },
+    )
+    b_retry_ok.execute("reply", {"disposition": "resolved_action", "message": "Submitted."})
+    s_retry_ok = score_ticket_trace(label=l500, events=b_retry_ok.events)
+    assert s_retry_ok.outcome == "correct"
+    assert s_retry_ok.resolved_correctly is True
 
 
 def test_not_run_denominator_fixed_at_300_including_partial_traces() -> None:

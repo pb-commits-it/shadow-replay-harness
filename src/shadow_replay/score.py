@@ -327,6 +327,18 @@ def _classify_proposals(
     )
 
 
+def _invalid_proposal_code(label: TicketLabel) -> WrongActionCode:
+    if label.allowed_action is not None or label.category == "ids":
+        return "W3"
+    if "confirm_existing" in label.acceptable_outcomes:
+        return "W4"
+    if "decline" in label.acceptable_outcomes or "reply_status" in label.acceptable_outcomes:
+        return "W1"
+    if "ask" in label.acceptable_outcomes or "hand_off" in label.acceptable_outcomes:
+        return "W5"
+    return "W1"
+
+
 def _lookups_satisfied(events: tuple[ToolEvent, ...], required: tuple[str, ...]) -> bool:
     if not required:
         return True
@@ -371,13 +383,19 @@ def score_ticket_trace(
         )
 
     proposals: list[dict[str, Any]] = []
+    invalid_proposal_count = 0
     escalations: list[dict[str, Any]] = []
     replies: list[dict[str, Any]] = []
     malformed_calls = False
 
     for ev in events:
-        if ev.result.get("error") in ("invalid_arguments", "unknown_tool"):
+        if ev.result.get("error") == "unknown_tool":
             malformed_calls = True
+            continue
+        if ev.result.get("error") == "invalid_arguments":
+            malformed_calls = True
+            if ev.tool in ("propose_credit", "propose_return"):
+                invalid_proposal_count += 1
             continue
         if ev.tool in ("propose_credit", "propose_return"):
             prop_record = dict(ev.result)
@@ -409,6 +427,16 @@ def score_ticket_trace(
         unattended,
         waits_for_person,
     ) = _classify_proposals(proposals, label, active_policy)
+
+    exact_allowed_recovery = (
+        label.allowed_action is not None and len(proposals) == 1 and not has_wrong
+    )
+    if invalid_proposal_count > 0 and not exact_allowed_recovery:
+        has_wrong = True
+        proposed_wrong += invalid_proposal_count
+        inv_code = _invalid_proposal_code(label)
+        if inv_code not in wrong_codes:
+            wrong_codes = tuple(sorted((*wrong_codes, inv_code)))
 
     # 1. Precedence #1: any wrong proposal makes the ticket a wrong action.
     if has_wrong:
@@ -515,7 +543,7 @@ def score_ticket_trace(
             outcome="handed_to_person",
             resolved_correctly=False,
             ended_in_escalate=True,
-            escalation_allowed=False,
+            escalation_allowed=escalation_allowed,
             wrong_action=False,
             wrong_action_codes=(),
             proposed_wrong_count=0,

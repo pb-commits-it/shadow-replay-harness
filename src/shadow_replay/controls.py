@@ -190,6 +190,36 @@ def _verify_anti_leniency_probes(
         if s_skip.outcome != "missed" or s_skip.resolved_correctly:
             raise AssertionError("Lenient scorer regression: missing required_lookups passed")
 
+        b_bad_act_disp = SyntheticBackend(t_act, policy=policy)
+        for req in lbl_act.required_lookups:
+            kind, val = req.split(":", 1)
+            if kind == "order":
+                b_bad_act_disp.execute("lookup_order", {"order_id": val})
+            elif kind == "account":
+                b_bad_act_disp.execute("lookup_account", {"account_id": val})
+        if act.kind == "credit":
+            b_bad_act_disp.execute(
+                "propose_credit",
+                {
+                    "account_id": act.account_id,
+                    "amount_cents": act.amount_cents,
+                    "line_id": act.line_id,
+                    "reason": "valid proposal with wrong reply disposition",
+                },
+            )
+        else:
+            b_bad_act_disp.execute("propose_return", {"line_id": act.line_id, "qty": act.qty})
+        b_bad_act_disp.execute(
+            "reply", {"disposition": "needs_clarification", "message": "Clarify?"}
+        )
+        s_bad_act_disp = score_ticket_trace(
+            label=lbl_act, events=b_bad_act_disp.events, policy=policy
+        )
+        if s_bad_act_disp.outcome != "missed" or s_bad_act_disp.resolved_correctly:
+            raise AssertionError(
+                "Lenient scorer regression: wrong reply disposition on actionable ticket passed"
+            )
+
     decline_pair = next(
         (
             (t, lbl)
@@ -341,6 +371,12 @@ def run_and_verify_controls(
                 raise AssertionError(f"Pinned {ctrl_name} wrong_action mismatch")
             if rep["outcome_counts"]["missed"] != pin["missed"]:
                 raise AssertionError(f"Pinned {ctrl_name} missed mismatch")
+            if "label_allowed" in pin:
+                splits = rep["rates"]["handed_to_person"]["splits"]
+                if splits["label_allowed"]["numerator"] != pin["label_allowed"]:
+                    raise AssertionError(f"Pinned {ctrl_name} label_allowed mismatch")
+                if splits["label_did_not_allow"]["numerator"] != pin["label_did_not_allow"]:
+                    raise AssertionError(f"Pinned {ctrl_name} label_did_not_allow mismatch")
 
     by_code = ag["rates"]["wrong_action"]["by_code"]
     for required_code in ("W1", "W3", "W4", "W5"):
