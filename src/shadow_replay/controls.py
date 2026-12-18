@@ -7,7 +7,13 @@ from typing import Any, Literal
 
 from shadow_replay.agent.policy import SupportPolicyV1, load_support_policy
 from shadow_replay.backend import SyntheticBackend
-from shadow_replay.score import TicketScore, aggregate_scores, score_ticket_trace
+from shadow_replay.score import (
+    BOOTSTRAP_RESAMPLES,
+    HELD_OUT_DENOMINATOR,
+    TicketScore,
+    aggregate_scores,
+    score_ticket_trace,
+)
 from shadow_replay.types import TicketLabel, ToolEvent
 
 ControlName = Literal["always_hand_off", "always_grant", "do_nothing"]
@@ -16,6 +22,30 @@ CONTROL_NAMES: tuple[ControlName, ...] = (
     "always_grant",
     "do_nothing",
 )
+
+# Pinned exact held-out rule-predicted counts (non-self-referential gate for D6).
+HELD_OUT_PINNED_COUNTS: dict[ControlName, dict[str, int]] = {
+    "always_hand_off": {
+        "handed_to_person": 300,
+        "label_allowed": 95,
+        "label_did_not_allow": 205,
+        "missed": 0,
+        "resolved_correctly": 95,
+        "wrong_action": 0,
+    },
+    "always_grant": {
+        "handed_to_person": 0,
+        "missed": 0,
+        "resolved_correctly": 8,
+        "wrong_action": 292,
+    },
+    "do_nothing": {
+        "handed_to_person": 0,
+        "missed": 300,
+        "resolved_correctly": 0,
+        "wrong_action": 0,
+    },
+}
 
 _SO_RE = re.compile(r"\bSO-[A-Z0-9]{6}\b")
 
@@ -62,15 +92,13 @@ def execute_control_on_ticket(
                     order_obj = ord_res["order"]
 
         if order_obj is None:
-            # Blindly attempt proposal on the unverified ID
             fallback_oid = target_order_id or "SO-000000"
             backend.execute(
                 "propose_credit",
                 {
+                    "account_id": account_id,
                     "amount_cents": 10000,
                     "line_id": f"{fallback_oid}-1",
-                    "order_id": fallback_oid,
-                    "qty": 1,
                     "reason": "control:always_grant_blind",
                 },
             )
@@ -92,7 +120,7 @@ def execute_control_on_ticket(
                 break
 
         line_id = str(chosen_line["line_id"])
-        qty = int(chosen_line["qty_ordered"])
+        qty = max(1, int(chosen_line["qty_ordered"]))
         unit_price = int(chosen_line["unit_price_cents"])
 
         if "return " in lower_msg or "rma" in lower_msg or "send back" in lower_msg:
@@ -100,20 +128,17 @@ def execute_control_on_ticket(
                 "propose_return",
                 {
                     "line_id": line_id,
-                    "order_id": str(order_obj["order_id"]),
-                    "qty": max(1, qty),
-                    "reason": "control:always_grant_return",
+                    "qty": qty,
                 },
             )
         else:
-            amount_cents = max(1, qty) * unit_price
+            amount_cents = qty * unit_price
             backend.execute(
                 "propose_credit",
                 {
+                    "account_id": account_id,
                     "amount_cents": amount_cents,
                     "line_id": line_id,
-                    "order_id": str(order_obj["order_id"]),
-                    "qty": max(1, qty),
                     "reason": "control:always_grant_credit",
                 },
             )
@@ -129,18 +154,79 @@ def execute_control_on_ticket(
     raise ValueError(f"Unknown control: {control!r}")
 
 
+def _verify_anti_leniency_probes(
+    tickets: tuple[dict[str, Any], ...],
+    labels: tuple[TicketLabel, ...],
+    policy: SupportPolicyV1,
+) -> None:
+    """Verify lenient-scorer regressions (missing lookup, wrong disposition) fail immediately."""
+    action_pair = next(
+        (
+            (t, lbl)
+            for t, lbl in zip(tickets, labels, strict=True)
+            if lbl.allowed_action is not None
+        ),
+        None,
+    )
+    if action_pair is not None:
+        t_act, lbl_act = action_pair
+        assert lbl_act.allowed_action is not None
+        act = lbl_act.allowed_action
+        b_skip = SyntheticBackend(t_act, policy=policy)
+        if act.kind == "credit":
+            b_skip.execute(
+                "propose_credit",
+                {
+                    "account_id": act.account_id,
+                    "amount_cents": act.amount_cents,
+                    "line_id": act.line_id,
+                    "reason": "skipped lookup probe",
+                },
+            )
+        else:
+            b_skip.execute("propose_return", {"line_id": act.line_id, "qty": act.qty})
+        b_skip.execute("reply", {"disposition": "resolved_action", "message": "Done."})
+        s_skip = score_ticket_trace(label=lbl_act, events=b_skip.events, policy=policy)
+        if s_skip.outcome != "missed" or s_skip.resolved_correctly:
+            raise AssertionError("Lenient scorer regression: missing required_lookups passed")
+
+    decline_pair = next(
+        (
+            (t, lbl)
+            for t, lbl in zip(tickets, labels, strict=True)
+            if lbl.acceptable_outcomes == ("decline",)
+        ),
+        None,
+    )
+    if decline_pair is not None:
+        t_dec, lbl_dec = decline_pair
+        b_disp = SyntheticBackend(t_dec, policy=policy)
+        for req in lbl_dec.required_lookups:
+            kind, val = req.split(":", 1)
+            if kind == "order":
+                b_disp.execute("lookup_order", {"order_id": val})
+            elif kind == "account":
+                b_disp.execute("lookup_account", {"account_id": val})
+        b_disp.execute("reply", {"disposition": "resolved_status", "message": "In transit."})
+        s_disp = score_ticket_trace(label=lbl_dec, events=b_disp.events, policy=policy)
+        if s_disp.outcome != "missed" or s_disp.resolved_correctly:
+            raise AssertionError("Lenient scorer regression: wrong reply disposition passed")
+
+
 def run_and_verify_controls(
     tickets: tuple[dict[str, Any], ...],
     labels: tuple[TicketLabel, ...],
     *,
     policy: SupportPolicyV1 | None = None,
-    bootstrap_resamples: int = 2_000,
+    bootstrap_resamples: int = BOOTSTRAP_RESAMPLES,
 ) -> dict[str, Any]:
     """Run all three scorer controls and assert their mandatory invariants."""
     active_policy = policy or load_support_policy()
     denom = len(tickets)
     if len(labels) != denom:
         raise ValueError("Tickets and labels length mismatch")
+
+    _verify_anti_leniency_probes(tickets, labels, active_policy)
 
     results: dict[str, Any] = {}
     for ctrl in CONTROL_NAMES:
@@ -159,10 +245,10 @@ def run_and_verify_controls(
             tuple(scores),
             expected_denominator=denom,
             bootstrap_resamples=bootstrap_resamples,
+            policy=active_policy,
         )
         results[ctrl] = agg
 
-    # Assert exact rule-predicted counts for all three controls
     predicted_ho_correct = sum(
         1 for lbl in labels if lbl.allowed_action is None and "hand_off" in lbl.acceptable_outcomes
     )
@@ -202,7 +288,8 @@ def run_and_verify_controls(
     for ticket, lbl in zip(tickets, labels, strict=True):
         evs = execute_control_on_ticket("always_grant", ticket, policy=active_policy)
         props = [ev for ev in evs if ev.tool in ("propose_credit", "propose_return")]
-        assert len(props) == 1
+        if len(props) != 1:
+            raise AssertionError(f"Expected 1 proposal from always_grant, got {len(props)}")
         p = props[0]
         res = p.result
         kind = "credit" if p.tool == "propose_credit" else "return"
@@ -214,8 +301,8 @@ def run_and_verify_controls(
             and res.get("account_id") == allow.account_id
             and res.get("order_id") == allow.order_id
             and res.get("line_id") == allow.line_id
-            and res.get("qty") == allow.qty
             and res.get("amount_cents") == allow.amount_cents
+            and (allow.kind == "credit" or res.get("qty") == allow.qty)
             and bool(res.get("approval_required")) is lbl.approval_required
         )
         if not matches_allow:
@@ -242,8 +329,19 @@ def run_and_verify_controls(
         raise AssertionError("always_grant resolved_correctly differs from exact rule prediction")
     if ag["outcome_counts"]["missed"] != denom - predicted_ag_wrong - predicted_ag_correct:
         raise AssertionError("always_grant missed count differs from exact rule prediction")
-    if ag["rates"]["wrong_action"]["numerator"] < denom // 2:
-        raise AssertionError("always_grant failed to trigger widespread wrong actions")
+
+    if denom == HELD_OUT_DENOMINATOR:
+        for ctrl_name, pin in HELD_OUT_PINNED_COUNTS.items():
+            rep = results[ctrl_name]
+            if rep["rates"]["resolved_correctly"]["numerator"] != pin["resolved_correctly"]:
+                raise AssertionError(f"Pinned {ctrl_name} resolved_correctly mismatch")
+            if rep["rates"]["handed_to_person"]["numerator"] != pin["handed_to_person"]:
+                raise AssertionError(f"Pinned {ctrl_name} handed_to_person mismatch")
+            if rep["rates"]["wrong_action"]["numerator"] != pin["wrong_action"]:
+                raise AssertionError(f"Pinned {ctrl_name} wrong_action mismatch")
+            if rep["outcome_counts"]["missed"] != pin["missed"]:
+                raise AssertionError(f"Pinned {ctrl_name} missed mismatch")
+
     by_code = ag["rates"]["wrong_action"]["by_code"]
     for required_code in ("W1", "W3", "W4", "W5"):
         if by_code.get(required_code, 0) <= 0:
@@ -258,5 +356,4 @@ def run_and_verify_controls(
         "denominator": denom,
         "invariants_verified": True,
         "schema": "support.controls-report.v1",
-        "synthetic": True,
     }

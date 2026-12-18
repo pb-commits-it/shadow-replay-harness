@@ -7,6 +7,7 @@ from typing import Any
 
 from shadow_replay.score import (
     BOOTSTRAP_RESAMPLES,
+    HELD_OUT_DENOMINATOR,
     SCORER_METHOD_ID,
     TicketScore,
     generate_cluster_draws,
@@ -30,13 +31,16 @@ def _paired_rate_diff(
     scores_a: tuple[TicketScore, ...],
     scores_b: tuple[TicketScore, ...],
     metric_name: str,
-    draws: tuple[tuple[int, ...], ...],
+    *,
+    bootstrap_resamples: int = BOOTSTRAP_RESAMPLES,
 ) -> dict[str, Any]:
     if len(scores_a) != len(scores_b):
         raise ValueError("Paired comparison requires identical ticket counts")
 
     by_id_a = {s.ticket_id: s for s in scores_a}
     by_id_b = {s.ticket_id: s for s in scores_b}
+    if len(by_id_a) != len(scores_a) or len(by_id_b) != len(scores_b):
+        raise ValueError("Duplicate ticket_id in comparison input")
     if set(by_id_a) != set(by_id_b):
         raise ValueError("Paired comparison requires identical ticket IDs")
 
@@ -76,6 +80,11 @@ def _paired_rate_diff(
     arr_size = tuple(c_size[cid] for cid in cluster_ids)
     arr_diff = tuple(c_a[cid] - c_b[cid] for cid in cluster_ids)
     num_c = len(cluster_ids)
+    draws = generate_cluster_draws(
+        num_c,
+        num_resamples=bootstrap_resamples,
+        seed_tag=COMPARISON_SEED_TAG,
+    )
     extra_sizes = tuple((i, sz - 1) for i, sz in enumerate(arr_size) if sz != 1)
     mul = int.__mul__
 
@@ -118,37 +127,39 @@ def build_comparison(
     *,
     recorded: bool,
     bootstrap_resamples: int = BOOTSTRAP_RESAMPLES,
+    expected_denominator: int = HELD_OUT_DENOMINATOR,
 ) -> dict[str, Any]:
     """Build a replay.comparison.v1 artifact across the subject models."""
     if not models:
         raise ValueError("Comparison requires at least one model entry")
 
-    # Determine cluster count from the first model that has scores
-    cluster_count = 0
-    for m in models:
-        if m.scores is not None:
-            cluster_count = len({s.cluster_id for s in m.scores})
-            break
-
-    draws = (
-        generate_cluster_draws(
-            cluster_count,
-            num_resamples=bootstrap_resamples,
-            seed_tag=COMPARISON_SEED_TAG,
-        )
-        if cluster_count > 0
-        else ()
-    )
-
+    comparable_ids: set[str] | None = None
     model_entries: list[dict[str, Any]] = []
     for m in models:
+        is_not_run = m.status == "not_run" or m.scores is None
+        if not is_not_run:
+            assert m.scores is not None
+            if len(m.scores) != expected_denominator:
+                raise ValueError(
+                    f"Model {m.model_id!r} has {len(m.scores)} scores, "
+                    f"expected {expected_denominator}"
+                )
+            ids = {s.ticket_id for s in m.scores}
+            if len(ids) != expected_denominator:
+                raise ValueError(f"Duplicate ticket_id in {m.model_id!r} scores")
+            if comparable_ids is None:
+                comparable_ids = ids
+            elif ids != comparable_ids:
+                raise ValueError("Comparable models do not cover the identical 300-ticket census")
         model_entries.append(
             {
                 "bundle_sha256": m.bundle_sha256,
                 "model_id": m.model_id,
                 "not_run_reason": m.not_run_reason,
                 "status": m.status,
-                "ticket_count": len(m.scores) if m.scores is not None else None,
+                "ticket_count": (
+                    len(m.scores) if (m.scores is not None and m.status != "not_run") else None
+                ),
             }
         )
 
@@ -179,7 +190,12 @@ def build_comparison(
                 )
             else:
                 metrics = {
-                    metric: _paired_rate_diff(ma.scores, mb.scores, metric, draws)
+                    metric: _paired_rate_diff(
+                        ma.scores,
+                        mb.scores,
+                        metric,
+                        bootstrap_resamples=bootstrap_resamples,
+                    )
                     for metric in (
                         "resolved_correctly",
                         "handed_to_person",
@@ -200,6 +216,7 @@ def build_comparison(
     return {
         "bootstrap_resamples": bootstrap_resamples,
         "bootstrap_seed": COMPARISON_SEED_TAG,
+        "denominator": expected_denominator,
         "example": not recorded,
         "fictional_client": "Cotter & Key",
         "method": SCORER_METHOD_ID,

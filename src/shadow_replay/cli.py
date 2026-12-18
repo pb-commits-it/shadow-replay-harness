@@ -1,4 +1,4 @@
-"""Command-line interface for shadow-replay-harness (Slices 2-3: tickets, label, and controls gates)."""
+"""Command-line interface for shadow-replay-harness (Slices 2-3)."""
 
 from __future__ import annotations
 

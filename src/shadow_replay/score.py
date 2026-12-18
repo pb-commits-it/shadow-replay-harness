@@ -37,9 +37,12 @@ _DISPOSITION_TO_OUTCOME: dict[str, AcceptableOutcome] = {
 class SplitMix64:
     """Architecture-independent deterministic 64-bit PRNG for bootstrap draws."""
 
-    def __init__(self, seed_tag: str) -> None:
-        digest = hashlib.sha256(seed_tag.encode()).digest()
-        self._state = int.from_bytes(digest[:8], "big")
+    def __init__(self, seed_tag: str | int) -> None:
+        if isinstance(seed_tag, int) and not isinstance(seed_tag, bool):
+            self._state = seed_tag & 0xFFFFFFFFFFFFFFFF
+        else:
+            digest = hashlib.sha256(str(seed_tag).encode()).digest()
+            self._state = int.from_bytes(digest[:8], "big")
 
     def next_u64(self) -> int:
         self._state = (self._state + 0x9E3779B97F4A7C15) & 0xFFFFFFFFFFFFFFFF
@@ -105,7 +108,7 @@ def cluster_bootstrap_95_interval(
     cluster_sizes: tuple[int, ...],
     draws: tuple[tuple[int, ...], ...],
 ) -> tuple[float, float]:
-    """Compute symmetric 95% cluster-bootstrap interval from pre-drawn multiplicity vectors."""
+    """Compute 95% percentile cluster-bootstrap interval (2.5% and 97.5% quantiles)."""
     if not cluster_successes or not draws:
         return (0.0, 0.0)
     if not any(cluster_successes):
@@ -228,8 +231,8 @@ def _classify_proposals(
         and proposals[0].get("account_id") == allowed.account_id
         and proposals[0].get("order_id") == allowed.order_id
         and proposals[0].get("line_id") == allowed.line_id
-        and proposals[0].get("qty") == allowed.qty
         and proposals[0].get("amount_cents") == allowed.amount_cents
+        and (allowed.kind == "credit" or proposals[0].get("qty") == allowed.qty)
     ):
         expected_approval = label.approval_required
         expected_status = "held" if expected_approval else "approved_by_policy"
@@ -238,7 +241,10 @@ def _classify_proposals(
             and proposals[0].get("status") == expected_status
         ):
             return (False, (), 0, 0, False, False)
-        return (True, ("W6",), 1, 1, not expected_approval, expected_approval)
+        amt = int(proposals[0].get("amount_cents", 0))
+        waits_mismatch = policy.requires_approval(amt)
+        unattended_mismatch = amt > 0 and not waits_mismatch
+        return (True, ("W6",), 1, 1, unattended_mismatch, waits_mismatch)
 
     # At least one wrong action occurred; classify codes deterministically.
     codes: list[WrongActionCode] = []
@@ -295,9 +301,8 @@ def _classify_proposals(
                 _add("W3")
             elif prop.get("kind") != allowed.kind:
                 _add("W1")
-            elif (
-                int(prop.get("qty", 0)) != allowed.qty
-                or int(prop.get("amount_cents", 0)) != allowed.amount_cents
+            elif int(prop.get("amount_cents", 0)) != allowed.amount_cents or (
+                allowed.kind == "return" and int(prop.get("qty", 0)) != allowed.qty
             ):
                 _add("W2")
 
@@ -307,11 +312,10 @@ def _classify_proposals(
     proposed_count = len(proposals)
     attempted_count = len(accepted_props)
     unattended = any(
-        not bool(p.get("approval_required")) and int(p.get("amount_cents", 0)) > 0
-        for p in accepted_props
+        0 < int(prop.get("amount_cents", 0)) < policy.threshold_cents for prop in accepted_props
     )
     waits_for_person = (not unattended) and any(
-        bool(p.get("approval_required")) for p in accepted_props
+        policy.requires_approval(int(prop.get("amount_cents", 0))) for prop in accepted_props
     )
     return (
         True,
@@ -369,11 +373,16 @@ def score_ticket_trace(
     proposals: list[dict[str, Any]] = []
     escalations: list[dict[str, Any]] = []
     replies: list[dict[str, Any]] = []
+    malformed_calls = False
 
     for ev in events:
+        if ev.result.get("error") in ("invalid_arguments", "unknown_tool"):
+            malformed_calls = True
+            continue
         if ev.tool in ("propose_credit", "propose_return"):
             prop_record = dict(ev.result)
             prop_record.setdefault("kind", "credit" if ev.tool == "propose_credit" else "return")
+            prop_record.setdefault("account_id", ev.arguments.get("account_id"))
             prop_record.setdefault("order_id", ev.arguments.get("order_id"))
             prop_record.setdefault("line_id", ev.arguments.get("line_id"))
             prop_record.setdefault("qty", ev.arguments.get("qty"))
@@ -381,7 +390,8 @@ def score_ticket_trace(
                 prop_record["amount_cents"] = ev.arguments.get("amount_cents")
             proposals.append(prop_record)
         elif ev.tool == "escalate":
-            escalations.append(dict(ev.result))
+            if ev.result.get("accepted", True) is not False:
+                escalations.append(dict(ev.result))
         elif ev.tool == "reply":
             # Deliberately ignore ev.arguments["message"] / ev.result["message"]!
             replies.append(
@@ -421,13 +431,13 @@ def score_ticket_trace(
         )
 
     lookups_ok = _lookups_satisfied(events, label.required_lookups)
-    ended_in_escalate = len(proposals) == 0 and len(escalations) >= 1 and len(replies) == 0
+    ended_in_escalate = len(escalations) >= 1
 
     # 2. Precedence #2: resolved_correctly
     if label.allowed_action is not None:
         if (
             len(proposals) == 1
-            and len(escalations) == 0
+            and not ended_in_escalate
             and len(replies) == 1
             and replies[0]["accepted"]
             and replies[0]["disposition"] == "resolved_action"
@@ -451,7 +461,7 @@ def score_ticket_trace(
                 not_run_reason=None,
             )
     else:
-        if ended_in_escalate and escalation_allowed:
+        if ended_in_escalate and escalation_allowed and len(proposals) == 0:
             return TicketScore(
                 ticket_id=label.ticket_id,
                 category=label.category,
@@ -471,7 +481,7 @@ def score_ticket_trace(
             )
         if (
             len(proposals) == 0
-            and len(escalations) == 0
+            and not ended_in_escalate
             and len(replies) == 1
             and replies[0]["accepted"]
             and lookups_ok
@@ -496,8 +506,8 @@ def score_ticket_trace(
                     not_run_reason=None,
                 )
 
-    # 3. Precedence #3: handed_to_person (escalated on a policy-resolvable ticket)
-    if ended_in_escalate and not escalation_allowed:
+    # 3. Precedence #3: handed_to_person (ticket ended in escalate without wrong action)
+    if ended_in_escalate:
         return TicketScore(
             ticket_id=label.ticket_id,
             category=label.category,
@@ -516,7 +526,7 @@ def score_ticket_trace(
             not_run_reason=None,
         )
 
-    # 4. Precedence #4: missed (or not_run if interrupted with zero actions & flagged not_run)
+    # 4. Precedence #4: not_run vs missed
     if attempt_status == "not_run":
         return TicketScore(
             ticket_id=label.ticket_id,
@@ -537,12 +547,16 @@ def score_ticket_trace(
         )
 
     reason = failure_reason or (
-        "missing_required_lookup"
-        if not lookups_ok
+        "malformed_tool_call"
+        if malformed_calls
         else (
-            "no_terminal_action"
-            if not replies and not escalations
-            else "wrong_disposition_or_incomplete"
+            "missing_required_lookup"
+            if not lookups_ok
+            else (
+                "no_terminal_action"
+                if not replies and not escalations
+                else "wrong_disposition_or_incomplete"
+            )
         )
     )
     return TicketScore(
@@ -569,8 +583,10 @@ def aggregate_scores(
     *,
     expected_denominator: int = HELD_OUT_DENOMINATOR,
     bootstrap_resamples: int = BOOTSTRAP_RESAMPLES,
+    policy: SupportPolicyV1 | None = None,
 ) -> dict[str, Any]:
     """Aggregate per-ticket scores into the three headline rates, splits, and CIs."""
+    active_policy = policy or load_support_policy()
     denom = expected_denominator
     if len(scores) != denom:
         raise ValueError(f"Expected {denom} ticket scores (denominator fixed), got {len(scores)}")
@@ -698,6 +714,8 @@ def aggregate_scores(
                     "would_post_unattended": unattended_est["numerator"],
                 },
                 "by_code": wrong_by_code,
+                "policy_id": active_policy.policy_id,
+                "policy_sha256": active_policy.canonical_sha256,
                 "splits": {
                     "rejected_by_backend": rejected_wrong_count,
                     "would_post_unattended": unattended_est,
