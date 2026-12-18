@@ -1,0 +1,17 @@
+{
+  "python": "3.13.11",
+  "python_build_marker": "Jan 14 2026",
+  "sqlite": "3.50.4",
+  "sqlite_source_id": "2025-07-30 19:33:53 4d8adfb30e03f9cf27f800a2c1ba3c48fb4ca1b08b0f5ed59a4d5ecbf45e20a3",
+  "required_compile_options": [
+    "ENABLE_FTS5",
+    "THREADSAFE=1",
+    "DEFAULT_SYNCHRONOUS=2",
+    "DEFAULT_WAL_SYNCHRONOUS=2"
+  ],
+  "standalone_build": "20260114",
+  "uv": "0.9.26",
+  "node": "24.8.0",
+  "node_role": "build-only",
+  "npm": "11.6.0"
+}

@@ -1,0 +1,218 @@
+{
+  "name": "Checks",
+  "on": {
+    "push": {
+      "branches": [
+        "main"
+      ]
+    },
+    "pull_request": {
+      "branches": [
+        "main"
+      ]
+    }
+  },
+  "permissions": {
+    "contents": "read"
+  },
+  "jobs": {
+    "policy": {
+      "runs-on": "ubuntu-22.04",
+      "steps": [
+        {
+          "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "with": {
+            "fetch-depth": 0,
+            "persist-credentials": false,
+            "ref": "${{ github.event.pull_request.head.sha || github.sha }}"
+          }
+        },
+        {
+          "run": "python3 scripts/check_workflows.py"
+        }
+      ]
+    },
+    "attribution-identity": {
+      "runs-on": "ubuntu-22.04",
+      "steps": [
+        {
+          "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "with": {
+            "fetch-depth": 0,
+            "persist-credentials": false,
+            "ref": "${{ github.event.pull_request.head.sha || github.sha }}"
+          }
+        },
+        {
+          "uses": "astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff",
+          "with": {
+            "version": "0.9.26",
+            "enable-cache": false
+          }
+        },
+        {
+          "run": "python3 scripts/install_gitleaks.py\necho \"$PWD/.toolchain/bin\" >> \"$GITHUB_PATH\""
+        },
+        {
+          "run": "scripts/setup-guardrail-tools.sh\n.toolchain/guardrails/bin/python scripts/ci_history.py"
+        }
+      ]
+    },
+    "secret-scan": {
+      "runs-on": "ubuntu-22.04",
+      "steps": [
+        {
+          "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "with": {
+            "fetch-depth": 0,
+            "persist-credentials": false,
+            "ref": "${{ github.event.pull_request.head.sha || github.sha }}"
+          }
+        },
+        {
+          "run": "python3 scripts/install_gitleaks.py\necho \"$PWD/.toolchain/bin\" >> \"$GITHUB_PATH\""
+        },
+        {
+          "run": "gitleaks git --redact --exit-code 1 --no-banner ."
+        }
+      ]
+    },
+    "lint": {
+      "runs-on": "ubuntu-22.04",
+      "steps": [
+        {
+          "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "with": {
+            "fetch-depth": 0,
+            "persist-credentials": false,
+            "ref": "${{ github.event.pull_request.head.sha || github.sha }}"
+          }
+        },
+        {
+          "uses": "astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff",
+          "with": {
+            "version": "0.9.26",
+            "enable-cache": false
+          }
+        },
+        {
+          "run": "scripts/setup.sh python"
+        },
+        {
+          "run": "uv run --locked ruff check ."
+        }
+      ]
+    },
+    "types": {
+      "runs-on": "ubuntu-22.04",
+      "steps": [
+        {
+          "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "with": {
+            "fetch-depth": 0,
+            "persist-credentials": false,
+            "ref": "${{ github.event.pull_request.head.sha || github.sha }}"
+          }
+        },
+        {
+          "uses": "astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff",
+          "with": {
+            "version": "0.9.26",
+            "enable-cache": false
+          }
+        },
+        {
+          "run": "scripts/setup.sh python"
+        },
+        {
+          "run": "uv run --locked mypy"
+        }
+      ]
+    },
+    "tests": {
+      "runs-on": "ubuntu-22.04",
+      "steps": [
+        {
+          "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "with": {
+            "fetch-depth": 0,
+            "persist-credentials": false,
+            "ref": "${{ github.event.pull_request.head.sha || github.sha }}"
+          }
+        },
+        {
+          "run": "test \"${{ needs.python-tests.result }}\" = success"
+        }
+      ],
+      "needs": [
+        "python-tests"
+      ],
+      "if": "${{ always() }}"
+    },
+    "build": {
+      "runs-on": "ubuntu-22.04",
+      "steps": [
+        {
+          "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "with": {
+            "fetch-depth": 0,
+            "persist-credentials": false,
+            "ref": "${{ github.event.pull_request.head.sha || github.sha }}"
+          }
+        },
+        {
+          "uses": "astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff",
+          "with": {
+            "version": "0.9.26",
+            "enable-cache": false
+          }
+        },
+        {
+          "run": "scripts/setup.sh python"
+        },
+        {
+          "run": "uv build --no-sources"
+        }
+      ]
+    },
+    "python-tests": {
+      "runs-on": "ubuntu-22.04",
+      "strategy": {
+        "fail-fast": false,
+        "max-parallel": 1,
+        "matrix": {
+          "python": [
+            "3.12.12",
+            "3.13.11"
+          ]
+        }
+      },
+      "env": {
+        "FIELD_PYTHON": "${{ matrix.python }}"
+      },
+      "steps": [
+        {
+          "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "with": {
+            "fetch-depth": 0,
+            "persist-credentials": false,
+            "ref": "${{ github.event.pull_request.head.sha || github.sha }}"
+          }
+        },
+        {
+          "uses": "astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff",
+          "with": {
+            "version": "0.9.26",
+            "enable-cache": false
+          }
+        },
+        {
+          "run": "scripts/setup.sh python"
+        },
+        {
+          "run": "uv run --locked --python \".toolchain/python/cpython-${FIELD_PYTHON}-linux-x86_64-gnu/bin/python3\" pytest"
+        }
+      ]
+    }
+  }
+}

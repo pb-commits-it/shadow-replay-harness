@@ -1,0 +1,45 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "shadow-replay-harness"
+version = "0.1.0"
+description = "Shadow-replay evaluation harness for a support agent on synthetic tickets for fictional client Cotter & Key."
+requires-python = ">=3.12,<3.14"
+license = { file = "LICENSE" }
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "ruff==0.17.8",
+    "mypy==2.5.0",
+    "pytest==9.2.0",
+    "PyYAML==6.0.5",
+    "types-PyYAML==6.0.12.20261217",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/shadow_replay"]
+
+[tool.uv]
+required-version = "==0.9.26"
+python-preference = "only-managed"
+python-downloads-json-url = "toolchain/python-downloads.json"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q -ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["python/fieldkit", "scripts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+files = ["src/shadow_replay", "tests"]

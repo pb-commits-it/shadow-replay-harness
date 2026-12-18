@@ -1,0 +1,41 @@
+{
+  "name": "Release clearance",
+  "on": {
+    "push": {
+      "tags": [
+        "v*"
+      ]
+    }
+  },
+  "permissions": {
+    "contents": "read"
+  },
+  "jobs": {
+    "release-clearance": {
+      "runs-on": "ubuntu-22.04",
+      "steps": [
+        {
+          "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "with": {
+            "fetch-depth": 0,
+            "persist-credentials": false,
+            "ref": "${{ github.event.pull_request.head.sha || github.sha }}"
+          }
+        },
+        {
+          "uses": "astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff",
+          "with": {
+            "version": "0.9.26",
+            "enable-cache": false
+          }
+        },
+        {
+          "run": "scripts/setup.sh python"
+        },
+        {
+          "run": "mkdir -p .build\ngit show origin/main:release/trusted-clearance-keys.json > .build/trusted-clearance-keys.json\nuv run --locked field-kit clearance verify release/release.json --trusted-keys .build/trusted-clearance-keys.json --tag \"$GITHUB_REF_NAME\""
+        }
+      ]
+    }
+  }
+}
