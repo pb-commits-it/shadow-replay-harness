@@ -10,5 +10,6 @@ python3 scripts/check_workflows.py
 uv run --locked pytest
 uv run --locked shadow-replay tickets --check
 uv run --locked shadow-replay label --check
+uv run --locked shadow-replay controls --check
 uv build --no-sources
 rm -rf dist
