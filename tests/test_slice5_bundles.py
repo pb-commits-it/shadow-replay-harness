@@ -671,6 +671,14 @@ def test_runner_to_export_to_verify_matrix_and_clean_refusal(
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
+        from shadow_replay.commitments import write_commitments
+
+        pinned_commitments = tmp_path / "pinned-commitments.json"
+        write_commitments(
+            pinned_commitments,
+            TICKETS_DIR,
+            weights_by_model={"Qwen3-8B": "ab" * 32},
+        )
         url = f"http://127.0.0.1:{server.server_address[1]}"
 
         # 1. Parallel lookups without IDs -> turn 2 escalate + raw UTF-8 U+2028 + recorded=True!
@@ -684,6 +692,8 @@ def test_runner_to_export_to_verify_matrix_and_clean_refusal(
             dataset_manifest_sha256=manifest_sha,
             weights_sha256="ab" * 32,
             server_build="llama-b4800",
+            commitments_path=pinned_commitments,
+            tickets_dir=TICKETS_DIR,
         )
         b_dir1, ver1 = export_run_bundle(
             run_dir=run1,
@@ -709,6 +719,9 @@ def test_runner_to_export_to_verify_matrix_and_clean_refusal(
             endpoint_url=url,
             tickets=(t0,),
             dataset_manifest_sha256=manifest_sha,
+            weights_sha256="ab" * 32,
+            commitments_path=pinned_commitments,
+            tickets_dir=TICKETS_DIR,
         )
         b_dir2, ver2 = export_run_bundle(
             run_dir=run2,
@@ -728,6 +741,9 @@ def test_runner_to_export_to_verify_matrix_and_clean_refusal(
             endpoint_url=url,
             tickets=(t0,),
             dataset_manifest_sha256=manifest_sha,
+            weights_sha256="ab" * 32,
+            commitments_path=pinned_commitments,
+            tickets_dir=TICKETS_DIR,
         )
         b_dir3, ver3 = export_run_bundle(
             run_dir=run3,
@@ -765,6 +781,9 @@ def test_runner_to_export_to_verify_matrix_and_clean_refusal(
                     endpoint_url=url,
                     tickets=(t0,),
                     dataset_manifest_sha256=manifest_sha,
+                    weights_sha256="ab" * 32,
+                    commitments_path=pinned_commitments,
+                    tickets_dir=TICKETS_DIR,
                 )
         monkeypatch.setattr(LoopbackChatClient, "stream_chat_completion", real_stream)
         s_hs = run_model_replay(
@@ -773,6 +792,9 @@ def test_runner_to_export_to_verify_matrix_and_clean_refusal(
             endpoint_url=url,
             tickets=(t0,),
             dataset_manifest_sha256=manifest_sha,
+            weights_sha256="ab" * 32,
+            commitments_path=pinned_commitments,
+            tickets_dir=TICKETS_DIR,
         )
         assert s_hs.status == "finished" and s_hs.failed_final_count == 1
         b_hs, ver_hs = export_run_bundle(
@@ -810,6 +832,9 @@ def test_runner_to_export_to_verify_matrix_and_clean_refusal(
                     endpoint_url=url,
                     tickets=(t0,),
                     dataset_manifest_sha256=manifest_sha,
+                    weights_sha256="ab" * 32,
+                    commitments_path=pinned_commitments,
+                    tickets_dir=TICKETS_DIR,
                 )
         monkeypatch.setattr(LoopbackChatClient, "stream_chat_completion", real_stream)
         s_hsp = run_model_replay(
@@ -818,6 +843,9 @@ def test_runner_to_export_to_verify_matrix_and_clean_refusal(
             endpoint_url=url,
             tickets=(t0,),
             dataset_manifest_sha256=manifest_sha,
+            weights_sha256="ab" * 32,
+            commitments_path=pinned_commitments,
+            tickets_dir=TICKETS_DIR,
         )
         assert s_hsp.status == "finished" and s_hsp.failed_final_count == 1
         b_hsp, ver_hsp = export_run_bundle(
@@ -838,6 +866,9 @@ def test_runner_to_export_to_verify_matrix_and_clean_refusal(
             endpoint_url=url,
             tickets=(t0,),
             dataset_manifest_sha256=manifest_sha,
+            weights_sha256="ab" * 32,
+            commitments_path=pinned_commitments,
+            tickets_dir=TICKETS_DIR,
         )
         assert s_esc.status == "finished" and s_esc.completed_count == 1
         b_esc, ver_esc = export_run_bundle(
@@ -858,6 +889,9 @@ def test_runner_to_export_to_verify_matrix_and_clean_refusal(
             endpoint_url=url,
             tickets=(t0,),
             dataset_manifest_sha256=manifest_sha,
+            weights_sha256="ab" * 32,
+            commitments_path=pinned_commitments,
+            tickets_dir=TICKETS_DIR,
         )
         assert s_sf1.status == "server_fault"
         s_sf2 = run_model_replay(
@@ -866,6 +900,9 @@ def test_runner_to_export_to_verify_matrix_and_clean_refusal(
             endpoint_url=url,
             tickets=(t0,),
             dataset_manifest_sha256=manifest_sha,
+            weights_sha256="ab" * 32,
+            commitments_path=pinned_commitments,
+            tickets_dir=TICKETS_DIR,
         )
         assert s_sf2.status == "finished" and s_sf2.completed_count == 1
         b_sf, ver_sf = export_run_bundle(
@@ -885,6 +922,9 @@ def test_runner_to_export_to_verify_matrix_and_clean_refusal(
             endpoint_url=url,
             tickets=(t0,),
             dataset_manifest_sha256=manifest_sha,
+            weights_sha256="ab" * 32,
+            commitments_path=pinned_commitments,
+            tickets_dir=TICKETS_DIR,
         )
         refused_root = tmp_path / "b-refused"
         refused_root.mkdir()

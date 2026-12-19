@@ -70,6 +70,7 @@ def _execute_single_attempt(
     step_budget: int,
     max_tokens: int,
     seed: int = 0,
+    pause_check: Callable[[], str | None] | None = None,
 ) -> _AttemptExecutionResult:
     """Run one attempt of a ticket, returning content-addressed attempt + request digests."""
     ticket_id = str(ticket["ticket_id"])
@@ -83,6 +84,31 @@ def _execute_single_attempt(
     attempt_started_ns = str(time.time_ns())
 
     for step_idx in range(step_budget):
+        if step_idx > 0 and pause_check is not None:
+            mid_reason = pause_check()
+            if mid_reason is not None:
+                attempt_completed_ns = str(time.time_ns())
+                att_sha, _ = store.write_attempt_record(
+                    ticket_id=ticket_id,
+                    attempt_number=attempt_number,
+                    model_id=model_id,
+                    status="interrupted",
+                    failure_reason=mid_reason,
+                    started_ns=attempt_started_ns,
+                    completed_ns=attempt_completed_ns,
+                    request_ids=request_ids,
+                    request_sha256s=request_sha256s,
+                    tool_events=[ev.to_dict() for ev in backend.events],
+                    final_assistant_text=final_text,
+                )
+                return _AttemptExecutionResult(
+                    outcome="paused_mid_ticket",
+                    reason=mid_reason,
+                    attempt_id=attempt_id,
+                    attempt_sha256=att_sha,
+                    request_sha256s=request_sha256s,
+                )
+
         req_id = f"{ticket_id}-{model_id}-a{attempt_number}-s{step_idx + 1:02d}"
         try:
             turn = client.stream_chat_completion(
@@ -275,6 +301,7 @@ def _build_run_meta(
     *,
     model_id: str,
     dataset_manifest_sha256: str,
+    commitments_sha256: str | None,
     policy: SupportPolicyV1,
     tickets: tuple[dict[str, Any], ...],
     disable_thinking: bool,
@@ -288,6 +315,7 @@ def _build_run_meta(
     split_label = "held-out" if touches_held_out else "development"
     ticket_ids = [str(t["ticket_id"]) for t in tickets]
     return {
+        "commitments_sha256": commitments_sha256,
         "dataset_manifest_sha256": dataset_manifest_sha256,
         "disable_thinking": disable_thinking,
         "max_tokens": max_tokens,
@@ -321,9 +349,79 @@ def run_model_replay(
     weights_sha256: str | None = None,
     server_build: str | None = None,
     pause_check: Callable[[], str | None] | None = None,
+    mid_ticket_pause_check: Callable[[], str | None] | None = None,
+    commitments_path: Path | None = None,
+    tickets_dir: Path | None = None,
 ) -> ReplayRunSummary:
     """Run or resume one model across tickets with write-once records and journal."""
     active_policy = policy or load_support_policy()
+    touches_held_out = any(t.get("split") == "held-out" for t in tickets)
+    commitments_sha256: str | None = None
+    if touches_held_out or commitments_path is not None:
+        if commitments_path is None or tickets_dir is None:
+            raise ArtifactError(
+                "Held-out replay refuses to start without commitments_path and tickets_dir"
+            )
+        from shadow_replay.commitments import is_valid_sha256_hex, verify_commitments
+        from shadow_replay.tickets.generator import load_frozen_split
+        from shadow_replay.types import SplitName
+
+        verified_commitments = verify_commitments(
+            commitments_path,
+            tickets_dir,
+            require_pinned_model=model_id if touches_held_out else None,
+        )
+        recomputed_policy_sha = sha256_hex(canonical_bytes(active_policy.to_dict()))
+        if (
+            active_policy.canonical_sha256 != verified_commitments["policy"]["sha256"]
+            or recomputed_policy_sha != verified_commitments["policy"]["sha256"]
+        ):
+            raise ArtifactError("Active policy SHA-256 disagrees with pre-registered commitments")
+        if verified_commitments["dataset"]["manifest_sha256"] != dataset_manifest_sha256:
+            raise ArtifactError("dataset_manifest_sha256 does not match pre-registered commitments")
+
+        committed_by_id = {str(m["model_id"]): m for m in verified_commitments["models"]}
+        if model_id not in committed_by_id:
+            raise ArtifactError(
+                f"Model {model_id!r} is not in pre-registered commitments: "
+                f"{sorted(committed_by_id)}"
+            )
+        committed_w_sha = committed_by_id[model_id].get("weights_sha256")
+        if touches_held_out:
+            if not is_valid_sha256_hex(committed_w_sha) or weights_sha256 != committed_w_sha:
+                raise ArtifactError(
+                    f"Held-out replay requires weights_sha256 matching pre-registered pin for "
+                    f"{model_id!r}"
+                )
+        elif committed_w_sha is not None and weights_sha256 != committed_w_sha:
+            raise ArtifactError(
+                f"Development replay weights_sha256 disagrees with pinned commitment for "
+                f"{model_id!r}"
+            )
+
+        if step_budget != int(verified_commitments["step_budget"]):
+            raise ArtifactError("step_budget differs from pre-registered commitments")
+        if max_tokens != int(verified_commitments["method"]["max_tokens"]):
+            raise ArtifactError("max_tokens differs from pre-registered commitments")
+        if seed != int(verified_commitments["method"]["seed"]):
+            raise ArtifactError("seed differs from pre-registered greedy decoding commitment")
+
+        expected_split: SplitName = "held-out" if touches_held_out else "development"
+        frozen_tickets, _, _ = load_frozen_split(tickets_dir, expected_split, policy=active_policy)
+        frozen_bytes_by_id = {str(ft["ticket_id"]): canonical_bytes(ft) for ft in frozen_tickets}
+        for t in tickets:
+            tid_check = str(t.get("ticket_id", ""))
+            if (
+                t.get("split") != expected_split
+                or tid_check not in frozen_bytes_by_id
+                or canonical_bytes(t) != frozen_bytes_by_id[tid_check]
+            ):
+                raise ArtifactError(
+                    f"Ticket {tid_check!r} disagrees with frozen {expected_split} dataset"
+                )
+
+        commitments_sha256 = sha256_hex(commitments_path.read_bytes())
+
     client = LoopbackChatClient(endpoint_url)
     store = RunRecordStore(run_dir)
     journal_path = run_dir / "journal.jsonl"
@@ -341,6 +439,7 @@ def run_model_replay(
     expected_meta = _build_run_meta(
         model_id=model_id,
         dataset_manifest_sha256=dataset_manifest_sha256,
+        commitments_sha256=commitments_sha256,
         policy=active_policy,
         tickets=tickets,
         disable_thinking=disable_thinking,
@@ -364,6 +463,7 @@ def run_model_replay(
         journal.append(
             "run_opened",
             {
+                "commitments_sha256": commitments_sha256,
                 "dataset_manifest_sha256": dataset_manifest_sha256,
                 "model_id": model_id,
                 "policy_sha256": active_policy.canonical_sha256,
@@ -436,7 +536,12 @@ def run_model_replay(
                 o_kind = (
                     "hard_stop"
                     if o_reason == "hard_stop"
-                    else ("guard_pause" if o_reason == "low_memory" else "server_fault")
+                    else (
+                        "guard_pause"
+                        if o_reason
+                        in {"low_memory", "card_handback", "backup_window", "meminfo_unavailable"}
+                        else "server_fault"
+                    )
                 )
                 journal.append(
                     "ticket_interrupted",
@@ -489,6 +594,15 @@ def run_model_replay(
     attempt_counts = dict(state.attempt_counts)
     hard_stop_counts = dict(state.hard_stop_counts)
     last_interrupted_reqs = dict(state.last_interrupted_reqs)
+
+    effective_mid_pause: Callable[[], str | None] | None = mid_ticket_pause_check
+    if effective_mid_pause is None and pause_check is not None:
+        bound_self = getattr(pause_check, "__self__", None)
+        mid_fn = getattr(bound_self, "check_mid_ticket", None) if bound_self is not None else None
+        if getattr(pause_check, "__name__", "") == "check_boundary" and callable(mid_fn):
+            effective_mid_pause = mid_fn
+        else:
+            effective_mid_pause = pause_check
 
     for ticket in tickets:
         ticket_id = str(ticket["ticket_id"])
@@ -571,6 +685,7 @@ def run_model_replay(
             step_budget=step_budget,
             max_tokens=max_tokens,
             seed=seed,
+            pause_check=effective_mid_pause,
         )
 
         if exec_res.outcome == "completed":
@@ -587,6 +702,37 @@ def run_model_replay(
             )
             completed_ids.add(ticket_id)
             continue
+
+        if exec_res.outcome == "paused_mid_ticket":
+            journal.append(
+                "ticket_interrupted",
+                {
+                    "attempt_id": exec_res.attempt_id,
+                    "attempt_sha256": exec_res.attempt_sha256,
+                    "kind": "guard_pause",
+                    "reason": exec_res.reason,
+                    "request_sha256s": exec_res.request_sha256s,
+                    "ticket_id": ticket_id,
+                },
+            )
+            journal.append(
+                "paused",
+                {
+                    "next_ticket_id": ticket_id,
+                    "reason": exec_res.reason or "low_memory",
+                    "server_fault": False,
+                },
+            )
+            return ReplayRunSummary(
+                run_dir=run_dir,
+                model_id=model_id,
+                status="paused",
+                completed_count=len(completed_ids),
+                failed_final_count=len(not_run_ids),
+                total_tickets=len(tickets),
+                paused_reason=exec_res.reason or "low_memory",
+                journal_head_sha256=journal.head_sha256,
+            )
 
         # ServerFaultError (M1): pause immediately without retrying or burning the ticket!
         journal.append(

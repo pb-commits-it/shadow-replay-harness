@@ -10,16 +10,16 @@ Operations needs to know how open-weights models that fit one 12 GB RTX 5070 com
 
 ## Decision
 
-1. **Three pre-registered subject models (`D7`, `D8`, planned for Slices 4–7):**
-   - `Qwen3-8B`, `Mistral-Nemo-Instruct-2407`, and `Qwen3-14B`, all Apache-2.0, quantized with 4-bit `Q4_K_M` GGUF and evaluated at `temperature = 0`, `max_tokens = 1024`, `step_budget = 8` (with Qwen3 thinking disabled).
-   - Dataset, label, policy (`support-policy.v1`), method, and model-list commitments (including weight-file SHA-256s prior to GPU replay) are frozen in `commitments/pre-replay.json` before the sizing pilot or full replay.
+1. **Three pre-registered subject models (`D7`, `D8`):**
+   - `Qwen3-8B`, `Mistral-Nemo-Instruct-2407`, and `Qwen3-14B`, all Apache-2.0, quantized with 4-bit `Q4_K_M` GGUF and evaluated at `temperature = 0`, `seed = 0`, `max_tokens = 1024`, `step_budget = 8` (with Qwen3 thinking disabled).
+   - Dataset, label, policy (`support-policy.v1`), method, pilot-rule, and model-list commitments — including each model's GGUF weight-file SHA-256 pinned immediately before Run 1 — are frozen in `commitments/pre-replay.json` before the sizing pilot and full held-out replay. Both non-dry-run `pilot` and `held-out` `run`/`guard` refuse to start unless `weights_sha256` is pinned in `commitments/pre-replay.json` and matches the caller's `--weights-sha256` / `--weights-file`, and `run_model_replay` verifies policy and ticket byte identity against the frozen split.
 2. **Development-only sizing pilot (`D7`):**
-   - Runs the `10` longest-prompt `development` tickets (never touching `held-out`) to check fit and per-ticket runtime. GPU time across three models is roughly three times one model's, to be measured. A model that overflows VRAM or context is reported honestly as `not_run` with its reason.
+   - Runs the `10` longest-prompt `development` tickets (never touching `held-out`) to check fit and per-ticket runtime. GPU time across three models is roughly three times one model's, to be measured. A model reports `fit_status: "fits"` only when all 10 pilot tickets finish cleanly; a model that overflows VRAM or context is reported honestly as `not_run` with its structured reason, and a paused run reports `incomplete` with `max_ticket_seconds: null`.
 3. **Paired cluster-bootstrap comparison (`D7`):**
    - `replay.comparison.v1` computes paired 95% cluster-bootstrap intervals for every rate difference across the three models over the shared scenario clusters; `excludes_zero` is `true` only when the paired interval excludes `0`.
 4. **Recording host safety guard (Slice 7):**
-   - Enforces loopback-only server health checks, pauses before the `02:45–05:20 America/Chicago` backup window when the worst-case ticket duration will not fit, pauses when `MemAvailable < 20 GiB`, and pauses when a card hand-back signal file is present.
+   - Validates `127.0.0.1` loopback health URLs before server start, wraps server start/readiness polling/execution in an exception-safe `try/finally` stop hook, pauses before the `02:45–05:20 America/Chicago` backup window (using DST-safe UTC horizon math at ticket boundaries while allowing already-started tickets to finish turns up to the hard `02:45` cutoff), pauses when `MemAvailable < 20 GiB`, and pauses when a card hand-back signal file is present.
 
 ## Consequences
 
-- Model comparisons share exact prompts and tickets, paired uncertainty is quantified without independence assumptions across duplicate clusters, and host memory/backup windows are respected cleanly.
+- Model comparisons share exact prompts, weights, and tickets, paired uncertainty is quantified without independence assumptions across duplicate clusters, and host memory/backup windows and GPU lifecycle cleanup are enforced fail-closed.

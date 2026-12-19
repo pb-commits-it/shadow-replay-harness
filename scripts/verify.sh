@@ -11,6 +11,7 @@ uv run --locked pytest
 uv run --locked shadow-replay tickets --check
 uv run --locked shadow-replay label --check
 uv run --locked shadow-replay controls --check
+uv run --locked shadow-replay commitments --check
 uv run --locked shadow-replay verify
 uv run --locked shadow-replay compare --check
 if [ ! -d node_modules ]; then
