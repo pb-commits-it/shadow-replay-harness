@@ -349,6 +349,7 @@ def run_model_replay(
     weights_sha256: str | None = None,
     server_build: str | None = None,
     pause_check: Callable[[], str | None] | None = None,
+    mid_ticket_pause_check: Callable[[], str | None] | None = None,
     commitments_path: Path | None = None,
     tickets_dir: Path | None = None,
 ) -> ReplayRunSummary:
@@ -361,23 +362,60 @@ def run_model_replay(
             raise ArtifactError(
                 "Held-out replay refuses to start without commitments_path and tickets_dir"
             )
-        from shadow_replay.commitments import verify_commitments
+        from shadow_replay.commitments import is_valid_sha256_hex, verify_commitments
+        from shadow_replay.tickets.generator import load_frozen_split
+        from shadow_replay.types import SplitName
 
-        verified_commitments = verify_commitments(commitments_path, tickets_dir)
+        verified_commitments = verify_commitments(
+            commitments_path,
+            tickets_dir,
+            require_pinned_model=model_id if touches_held_out else None,
+        )
+        if active_policy.canonical_sha256 != verified_commitments["policy"]["sha256"]:
+            raise ArtifactError("Active policy SHA-256 disagrees with pre-registered commitments")
         if verified_commitments["dataset"]["manifest_sha256"] != dataset_manifest_sha256:
             raise ArtifactError("dataset_manifest_sha256 does not match pre-registered commitments")
-        committed_models = {str(m["model_id"]) for m in verified_commitments["models"]}
-        if model_id not in committed_models:
+
+        committed_by_id = {str(m["model_id"]): m for m in verified_commitments["models"]}
+        if model_id not in committed_by_id:
             raise ArtifactError(
                 f"Model {model_id!r} is not in pre-registered commitments: "
-                f"{sorted(committed_models)}"
+                f"{sorted(committed_by_id)}"
             )
+        committed_w_sha = committed_by_id[model_id].get("weights_sha256")
+        if touches_held_out:
+            if not is_valid_sha256_hex(committed_w_sha) or weights_sha256 != committed_w_sha:
+                raise ArtifactError(
+                    f"Held-out replay requires weights_sha256 matching pre-registered pin for "
+                    f"{model_id!r}"
+                )
+        elif committed_w_sha is not None and weights_sha256 != committed_w_sha:
+            raise ArtifactError(
+                f"Development replay weights_sha256 disagrees with pinned commitment for "
+                f"{model_id!r}"
+            )
+
         if step_budget != int(verified_commitments["step_budget"]):
             raise ArtifactError("step_budget differs from pre-registered commitments")
         if max_tokens != int(verified_commitments["method"]["max_tokens"]):
             raise ArtifactError("max_tokens differs from pre-registered commitments")
-        if seed != 0:
+        if seed != int(verified_commitments["method"]["seed"]):
             raise ArtifactError("seed differs from pre-registered greedy decoding commitment")
+
+        expected_split: SplitName = "held-out" if touches_held_out else "development"
+        frozen_tickets, _, _ = load_frozen_split(tickets_dir, expected_split, policy=active_policy)
+        frozen_bytes_by_id = {str(ft["ticket_id"]): canonical_bytes(ft) for ft in frozen_tickets}
+        for t in tickets:
+            tid_check = str(t.get("ticket_id", ""))
+            if (
+                t.get("split") != expected_split
+                or tid_check not in frozen_bytes_by_id
+                or canonical_bytes(t) != frozen_bytes_by_id[tid_check]
+            ):
+                raise ArtifactError(
+                    f"Ticket {tid_check!r} disagrees with frozen {expected_split} dataset"
+                )
+
         commitments_sha256 = sha256_hex(commitments_path.read_bytes())
 
     client = LoopbackChatClient(endpoint_url)
@@ -553,6 +591,15 @@ def run_model_replay(
     hard_stop_counts = dict(state.hard_stop_counts)
     last_interrupted_reqs = dict(state.last_interrupted_reqs)
 
+    effective_mid_pause: Callable[[], str | None] | None = mid_ticket_pause_check
+    if effective_mid_pause is None and pause_check is not None:
+        bound_self = getattr(pause_check, "__self__", None)
+        mid_fn = getattr(bound_self, "check_mid_ticket", None) if bound_self is not None else None
+        if getattr(pause_check, "__name__", "") == "check_boundary" and callable(mid_fn):
+            effective_mid_pause = mid_fn
+        else:
+            effective_mid_pause = pause_check
+
     for ticket in tickets:
         ticket_id = str(ticket["ticket_id"])
         if ticket_id in completed_ids or ticket_id in not_run_ids:
@@ -634,7 +681,7 @@ def run_model_replay(
             step_budget=step_budget,
             max_tokens=max_tokens,
             seed=seed,
-            pause_check=pause_check,
+            pause_check=effective_mid_pause,
         )
 
         if exec_res.outcome == "completed":

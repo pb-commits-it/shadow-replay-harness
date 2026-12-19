@@ -28,18 +28,26 @@ from shadow_replay.tickets.stream import GENERATOR_VERSION, PUBLIC_SEED
 from shadow_replay.types import CATEGORY_ORDER
 
 COMMITTED_STEP_BUDGET = 8
+COMMITTED_SEED = 0
+COMMITTED_MAX_TOKENS = 1024
 PILOT_TICKET_COUNT = 10
 PILOT_SELECTION_RULE = "development_split_longest_customer_message_desc_then_ticket_id_asc"
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}\Z")
 
 
-def select_pilot_ticket_ids(
+def is_valid_sha256_hex(value: object) -> bool:
+    return isinstance(value, str) and bool(_HEX64_RE.fullmatch(value))
+
+
+def select_longest_development_tickets(
     tickets_dir: Path,
     *,
     count: int = PILOT_TICKET_COUNT,
     policy: SupportPolicyV1 | None = None,
-) -> list[str]:
-    """Deterministically select the `count` longest development-split ticket IDs."""
+) -> list[dict[str, Any]]:
+    """Return the `count` development-split tickets with the longest customer messages."""
+    if count <= 0:
+        raise ValueError("Pilot ticket count must be positive")
     active_policy = policy or load_support_policy()
     dev_tickets, _, _ = load_frozen_split(tickets_dir, "development", policy=active_policy)
     for t in dev_tickets:
@@ -49,7 +57,20 @@ def select_pilot_ticket_ids(
         dev_tickets,
         key=lambda t: (-len(str(t["agent_input"]["message"])), str(t["ticket_id"])),
     )
-    return [str(t["ticket_id"]) for t in ranked[:count]]
+    return ranked[:count]
+
+
+def select_pilot_ticket_ids(
+    tickets_dir: Path,
+    *,
+    count: int = PILOT_TICKET_COUNT,
+    policy: SupportPolicyV1 | None = None,
+) -> list[str]:
+    """Deterministically select the `count` longest development-split ticket IDs."""
+    return [
+        str(t["ticket_id"])
+        for t in select_longest_development_tickets(tickets_dir, count=count, policy=policy)
+    ]
 
 
 def build_method_commitment(
@@ -64,7 +85,7 @@ def build_method_commitment(
         "categories_ordered": list(CATEGORY_ORDER),
         "comparison_seed": COMPARISON_SEED_TAG,
         "held_out_denominator": HELD_OUT_DENOMINATOR,
-        "max_tokens": 1024,
+        "max_tokens": COMMITTED_MAX_TOKENS,
         "outcome_precedence": [
             "wrong_action",
             "correct",
@@ -75,6 +96,7 @@ def build_method_commitment(
         "policy_id": policy.policy_id,
         "policy_sha256": policy.canonical_sha256,
         "scorer_method": SCORER_METHOD_ID,
+        "seed": COMMITTED_SEED,
         "step_budget": step_budget,
         "system_prompt_sha256": sha256_hex(build_system_prompt(policy).encode("utf-8")),
         "temperature": 0,
@@ -114,6 +136,7 @@ def build_commitments(
     *,
     policy: SupportPolicyV1 | None = None,
     step_budget: int = COMMITTED_STEP_BUDGET,
+    weights_by_model: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Build deterministic pre-replay commitments bound by SHA-256."""
     active_policy = policy or load_support_policy()
@@ -127,15 +150,24 @@ def build_commitments(
     pilot_rule = build_pilot_rule_commitment(tickets_dir, policy=active_policy)
     pilot_rule_sha256 = canonical_sha256(pilot_rule)
 
+    pins = dict(weights_by_model or {})
+    known_ids = {spec.model_id for spec in SUBJECT_MODELS}
+    unknown_pins = set(pins) - known_ids
+    if unknown_pins:
+        raise ArtifactError(f"Cannot pin unknown model(s) in commitments: {sorted(unknown_pins)}")
+
     models_list: list[dict[str, Any]] = []
     for spec in SUBJECT_MODELS:
+        pinned_sha = pins.get(spec.model_id)
+        if pinned_sha is not None and not is_valid_sha256_hex(pinned_sha):
+            raise ArtifactError(f"Invalid weights_sha256 pin for {spec.model_id}: {pinned_sha!r}")
         models_list.append(
             {
                 "disable_thinking": spec.disable_thinking,
                 "family": spec.family,
                 "hf_repository": spec.hf_repository,
                 "license": spec.license_spdx,
-                "max_tokens": 1024,
+                "max_tokens": COMMITTED_MAX_TOKENS,
                 "model_id": spec.model_id,
                 "native_context": spec.native_context,
                 "published_size": spec.published_size,
@@ -143,9 +175,11 @@ def build_commitments(
                 "quantization_scheme": "Q4_K_M",
                 "temperature": 0,
                 "variant": spec.variant,
-                "weights_sha256": None,
+                "weights_sha256": pinned_sha,
                 "weights_sha256_unavailable_reason": (
-                    "Pinned on the recording host immediately prior to Run 1 pilot."
+                    None
+                    if pinned_sha is not None
+                    else "Pinned on the recording host immediately prior to Run 1 pilot."
                 ),
             }
         )
@@ -186,14 +220,24 @@ def build_commitments(
     }
 
 
-def write_commitments(out_path: Path, tickets_dir: Path) -> dict[str, Any]:
-    doc = build_commitments(tickets_dir)
+def write_commitments(
+    out_path: Path,
+    tickets_dir: Path,
+    *,
+    weights_by_model: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    doc = build_commitments(tickets_dir, weights_by_model=weights_by_model)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes(canonical_bytes(doc) + b"\n")
     return doc
 
 
-def verify_commitments(commitments_path: Path, tickets_dir: Path) -> dict[str, Any]:
+def verify_commitments(
+    commitments_path: Path,
+    tickets_dir: Path,
+    *,
+    require_pinned_model: str | None = None,
+) -> dict[str, Any]:
     """Verify pre-registration commitments fail-closed against dataset, policy, and method."""
     if not commitments_path.is_file():
         raise ArtifactError(f"Missing pre-registration commitments file: {commitments_path}")
@@ -209,19 +253,36 @@ def verify_commitments(commitments_path: Path, tickets_dir: Path) -> dict[str, A
     if not isinstance(actual_models, list) or len(actual_models) != len(expected_models):
         raise ArtifactError("Pre-replay commitments model list mismatch")
 
+    pinned_by_model: dict[str, str | None] = {}
     for act_m, exp_m in zip(actual_models, expected_models, strict=True):
         if not isinstance(act_m, dict):
             raise ArtifactError("Committed model entry must be an object")
+        m_id = str(act_m.get("model_id", ""))
         w_sha = act_m.get("weights_sha256")
         w_reason = act_m.get("weights_sha256_unavailable_reason")
         if w_sha is not None:
-            if not isinstance(w_sha, str) or not _HEX64_RE.fullmatch(w_sha) or w_reason is not None:
+            if not is_valid_sha256_hex(w_sha) or w_reason is not None:
                 raise ArtifactError("Invalid weights_sha256 pin in commitments")
+            pinned_by_model[m_id] = str(w_sha)
             act_m["weights_sha256"] = None
             act_m["weights_sha256_unavailable_reason"] = exp_m["weights_sha256_unavailable_reason"]
+        else:
+            pinned_by_model[m_id] = None
 
     if actual_normalized != expected:
         raise ArtifactError(
             "Pre-replay commitments do not match frozen dataset, policy, method, or pilot rule"
         )
+
+    if require_pinned_model is not None:
+        if require_pinned_model not in pinned_by_model:
+            raise ArtifactError(
+                f"Model {require_pinned_model!r} is not in pre-registered commitments"
+            )
+        if pinned_by_model[require_pinned_model] is None:
+            raise ArtifactError(
+                f"Pre-registered commitments have unpinned weights_sha256 (null) for "
+                f"{require_pinned_model!r}; pin weight-file SHA-256 before GPU pilot/replay"
+            )
+
     return actual

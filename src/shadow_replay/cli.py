@@ -19,7 +19,11 @@ from shadow_replay.canonical import (
     parse_strict_json,
     sha256_hex,
 )
-from shadow_replay.commitments import verify_commitments, write_commitments
+from shadow_replay.commitments import (
+    is_valid_sha256_hex,
+    verify_commitments,
+    write_commitments,
+)
 from shadow_replay.compare import ModelComparisonInput, build_comparison
 from shadow_replay.controls import run_and_verify_controls
 from shadow_replay.export import (
@@ -101,6 +105,61 @@ def _cmd_controls(args: argparse.Namespace) -> int:
     return 0
 
 
+def _resolve_weights_sha256(args: argparse.Namespace) -> str | None:
+    explicit_sha: str | None = getattr(args, "weights_sha256", None)
+    weights_file: str | None = getattr(args, "weights_file", None)
+    if explicit_sha is not None and not is_valid_sha256_hex(explicit_sha):
+        raise ArtifactError("Invalid --weights-sha256: expected 64 lowercase hex characters")
+    file_sha: str | None = None
+    if weights_file is not None:
+        wf_path = Path(weights_file)
+        if not wf_path.is_file():
+            raise ArtifactError(f"Missing --weights-file: {wf_path}")
+        file_sha = sha256_hex(wf_path.read_bytes())
+    if explicit_sha is not None and file_sha is not None and explicit_sha != file_sha:
+        raise ArtifactError("--weights-sha256 disagrees with --weights-file SHA-256")
+    return explicit_sha or file_sha
+
+
+def _build_cli_guard(
+    args: argparse.Namespace,
+    *,
+    split: SplitName | None,
+) -> HostSafetyGuard:
+    max_sec = float(getattr(args, "max_ticket_seconds", 0.0))
+    no_bkp = bool(getattr(args, "no_backup_guard", False))
+    hb_raw = getattr(args, "handback_file", None)
+    handback = Path(hb_raw) if hb_raw else None
+
+    if split == "held-out":
+        if handback is None:
+            raise ArtifactError(
+                "Held-out replay requires --handback-file path for GPU hand-back signaling"
+            )
+        if not no_bkp and max_sec <= 0.0:
+            raise ArtifactError(
+                "Held-out replay requires positive --max-ticket-seconds from pilot receipt"
+            )
+        req_mem = bool(
+            getattr(args, "require_meminfo", False)
+            or not getattr(args, "no_require_meminfo", False)
+        )
+    else:
+        if getattr(args, "require_meminfo", False):
+            req_mem = True
+        elif getattr(args, "no_require_meminfo", False):
+            req_mem = False
+        else:
+            req_mem = sys.platform.startswith("linux")
+
+    return HostSafetyGuard(
+        handback_signal_path=handback,
+        enforce_backup_window=not no_bkp,
+        measured_max_ticket_seconds=max_sec,
+        require_meminfo=req_mem,
+    )
+
+
 def _cmd_commitments(args: argparse.Namespace) -> int:
     out_path = Path(args.commitments_file)
     tickets_dir = Path(args.tickets_dir)
@@ -118,7 +177,19 @@ def _cmd_commitments(args: argparse.Namespace) -> int:
             )
         )
         return 0
-    doc = write_commitments(out_path, tickets_dir)
+
+    weights_by_model: dict[str, str] = {}
+    for spec_item in args.pin_weights or []:
+        if "=" not in spec_item:
+            raise ArtifactError(f"Expected MODEL_ID=SHA256 in --pin-weights, got {spec_item!r}")
+        m_id, w_sha = spec_item.split("=", 1)
+        weights_by_model[m_id] = w_sha
+
+    doc = write_commitments(
+        out_path,
+        tickets_dir,
+        weights_by_model=weights_by_model or None,
+    )
     print(
         json.dumps(
             {
@@ -138,13 +209,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
     sp: SplitName = "development" if args.split == "development" else "held-out"
     tickets, _, _ = load_frozen_split(tickets_dir, sp)
     manifest_sha = sha256_hex((tickets_dir / "manifest.json").read_bytes())
-    handback = Path(args.handback_file) if args.handback_file else None
-    guard = HostSafetyGuard(
-        handback_signal_path=handback,
-        enforce_backup_window=not args.no_backup_guard,
-        measured_max_ticket_seconds=float(args.max_ticket_seconds),
-        require_meminfo=args.require_meminfo,
-    )
+    guard = _build_cli_guard(args, split=sp)
+    weights_sha = _resolve_weights_sha256(args)
     commitments_path = Path(args.commitments_file) if sp == "held-out" else None
     summary = run_model_replay(
         run_dir=Path(args.run_dir),
@@ -152,7 +218,10 @@ def _cmd_run(args: argparse.Namespace) -> int:
         endpoint_url=args.endpoint,
         tickets=tickets,
         dataset_manifest_sha256=manifest_sha,
+        weights_sha256=weights_sha,
+        server_build=args.server_build,
         pause_check=guard.check_boundary,
+        mid_ticket_pause_check=guard.check_mid_ticket,
         commitments_path=commitments_path,
         tickets_dir=tickets_dir if commitments_path is not None else None,
     )
@@ -177,14 +246,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
 
 
 def _cmd_guard(args: argparse.Namespace) -> int:
-    handback = Path(args.handback_file) if args.handback_file else None
-    guard = HostSafetyGuard(
-        handback_signal_path=handback,
-        enforce_backup_window=not args.no_backup_guard,
-        measured_max_ticket_seconds=float(args.max_ticket_seconds),
-        require_meminfo=args.require_meminfo,
-    )
     if args.check_only:
+        guard = _build_cli_guard(args, split=None)
         reason = guard.check_boundary()
         print(
             json.dumps(
@@ -199,13 +262,20 @@ def _cmd_guard(args: argparse.Namespace) -> int:
 
     tickets_dir = Path(args.tickets_dir)
     sp: SplitName = "development" if args.split == "development" else "held-out"
+    guard = _build_cli_guard(args, split=sp)
+    weights_sha = _resolve_weights_sha256(args)
     tickets, _, _ = load_frozen_split(tickets_dir, sp)
     manifest_sha = sha256_hex((tickets_dir / "manifest.json").read_bytes())
     commitments_path = Path(args.commitments_file) if sp == "held-out" else None
-    hooks = ServerLifecycleHooks(
-        health_url=args.health_url,
-        start_argv=tuple(shlex.split(args.start_cmd)) if args.start_cmd else None,
-        stop_argv=tuple(shlex.split(args.stop_cmd)) if args.stop_cmd else None,
+    has_hooks = bool(args.health_url or args.start_cmd or args.stop_cmd)
+    hooks = (
+        ServerLifecycleHooks(
+            health_url=args.health_url,
+            start_argv=tuple(shlex.split(args.start_cmd)) if args.start_cmd else None,
+            stop_argv=tuple(shlex.split(args.stop_cmd)) if args.stop_cmd else None,
+        )
+        if has_hooks
+        else None
     )
     cycle = run_guarded_cycle(
         guard=guard,
@@ -216,7 +286,10 @@ def _cmd_guard(args: argparse.Namespace) -> int:
             endpoint_url=args.endpoint,
             tickets=tickets,
             dataset_manifest_sha256=manifest_sha,
+            weights_sha256=weights_sha,
+            server_build=args.server_build,
             pause_check=pause_fn,
+            mid_ticket_pause_check=guard.check_mid_ticket,
             commitments_path=commitments_path,
             tickets_dir=tickets_dir if commitments_path is not None else None,
         ),
@@ -253,16 +326,33 @@ def _cmd_pilot(args: argparse.Namespace) -> int:
 
     if not args.model or not args.endpoint:
         raise ArtifactError("--model and --endpoint are required unless --dry-run is set")
-    guard = HostSafetyGuard(enforce_backup_window=not args.no_backup_guard)
+    guard = _build_cli_guard(args, split="development")
+    weights_sha = _resolve_weights_sha256(args)
+    has_hooks = bool(args.health_url or args.start_cmd or args.stop_cmd)
+    hooks = (
+        ServerLifecycleHooks(
+            health_url=args.health_url,
+            start_argv=tuple(shlex.split(args.start_cmd)) if args.start_cmd else None,
+            stop_argv=tuple(shlex.split(args.stop_cmd)) if args.stop_cmd else None,
+        )
+        if has_hooks
+        else None
+    )
     receipt = run_development_pilot(
         pilot_dir=Path(args.pilot_dir),
         tickets_dir=tickets_dir,
         model_id=args.model,
         endpoint_url=args.endpoint,
         commitments_path=commitments_path,
+        weights_sha256=weights_sha,
         guard=guard,
+        hooks=hooks,
     )
     print(json.dumps(receipt, sort_keys=True))
+    if receipt["status"] == "paused":
+        return 2
+    if receipt["status"] == "not_run":
+        return 3
     return 0
 
 
@@ -494,6 +584,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_commit = sub.add_parser("commitments", help="Write or verify pre-replay commitments")
     p_commit.add_argument("--commitments-file", default="commitments/pre-replay.json")
     p_commit.add_argument("--tickets-dir", default="data/tickets")
+    p_commit.add_argument("--pin-weights", action="append", help="Pin MODEL_ID=SHA256")
     p_commit.add_argument("--check", action="store_true")
     p_commit.set_defaults(func=_cmd_commitments)
 
@@ -504,10 +595,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--model", required=True)
     p_run.add_argument("--endpoint", required=True)
     p_run.add_argument("--split", choices=("held-out", "development"), default="held-out")
+    p_run.add_argument("--weights-sha256")
+    p_run.add_argument("--weights-file")
+    p_run.add_argument("--server-build")
     p_run.add_argument("--handback-file")
     p_run.add_argument("--max-ticket-seconds", type=float, default=0.0)
     p_run.add_argument("--no-backup-guard", action="store_true")
     p_run.add_argument("--require-meminfo", action="store_true")
+    p_run.add_argument("--no-require-meminfo", action="store_true")
     p_run.set_defaults(func=_cmd_run)
 
     p_guard = sub.add_parser("guard", help="Check or supervise guarded replay execution")
@@ -518,10 +613,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_guard.add_argument("--model")
     p_guard.add_argument("--endpoint")
     p_guard.add_argument("--split", choices=("held-out", "development"), default="held-out")
+    p_guard.add_argument("--weights-sha256")
+    p_guard.add_argument("--weights-file")
+    p_guard.add_argument("--server-build")
     p_guard.add_argument("--handback-file")
     p_guard.add_argument("--max-ticket-seconds", type=float, default=0.0)
     p_guard.add_argument("--no-backup-guard", action="store_true")
     p_guard.add_argument("--require-meminfo", action="store_true")
+    p_guard.add_argument("--no-require-meminfo", action="store_true")
     p_guard.add_argument("--health-url")
     p_guard.add_argument("--start-cmd")
     p_guard.add_argument("--stop-cmd")
@@ -533,8 +632,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_pilot.add_argument("--commitments-file", default="commitments/pre-replay.json")
     p_pilot.add_argument("--model")
     p_pilot.add_argument("--endpoint")
+    p_pilot.add_argument("--weights-sha256")
+    p_pilot.add_argument("--weights-file")
+    p_pilot.add_argument("--handback-file")
+    p_pilot.add_argument("--max-ticket-seconds", type=float, default=0.0)
     p_pilot.add_argument("--dry-run", action="store_true")
     p_pilot.add_argument("--no-backup-guard", action="store_true")
+    p_pilot.add_argument("--require-meminfo", action="store_true")
+    p_pilot.add_argument("--no-require-meminfo", action="store_true")
+    p_pilot.add_argument("--health-url")
+    p_pilot.add_argument("--start-cmd")
+    p_pilot.add_argument("--stop-cmd")
     p_pilot.set_defaults(func=_cmd_pilot)
 
     p_export = sub.add_parser("export", help="Export run to content-addressed bundle")

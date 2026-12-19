@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import http.client
 import subprocess
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,6 +33,37 @@ def read_linux_mem_available_bytes(meminfo_path: Path = Path("/proc/meminfo")) -
     return None
 
 
+def _next_window_start_utc(
+    local_dt: dt.datetime,
+    *,
+    tz: ZoneInfo,
+    start: dt.time,
+) -> dt.datetime:
+    """Compute the exact UTC instant when the next local backup window begins (DST-safe)."""
+    t = local_dt.timetz().replace(tzinfo=None)
+    target_date = local_dt.date() if t < start else local_dt.date() + dt.timedelta(days=1)
+    cand = dt.datetime.combine(target_date, start, tzinfo=tz).replace(fold=0)
+    cand_utc = cand.astimezone(dt.UTC)
+    rt_local = cand_utc.astimezone(tz)
+    if rt_local.date() == target_date and rt_local.timetz().replace(tzinfo=None) == start:
+        return cand_utc
+
+    # Spring-forward gap (e.g. 02:45 skipped when 01:59:59 jumps to 03:00:00 CDT):
+    # binary-search [cand_utc - 3h, cand_utc] for the exact transition instant where
+    # local date/time reaches >= (target_date, start).
+    lo = cand_utc - dt.timedelta(hours=3)
+    hi = cand_utc
+    for _ in range(32):
+        mid = lo + (hi - lo) / 2
+        mid_local = mid.astimezone(tz)
+        mid_key = (mid_local.date(), mid_local.timetz().replace(tzinfo=None))
+        if mid_key >= (target_date, start):
+            hi = mid
+        else:
+            lo = mid
+    return hi
+
+
 def is_in_backup_window(
     when: dt.datetime,
     *,
@@ -40,7 +72,7 @@ def is_in_backup_window(
     end: dt.time = BACKUP_END_TIME,
     measured_max_ticket_seconds: float = 0.0,
 ) -> bool:
-    """Return True if `when` falls inside [02:45, 05:20) CST or cannot finish before 02:45."""
+    """Return True if `when` falls inside [02:45, 05:20) CST/CDT or cannot finish before start."""
     if measured_max_ticket_seconds < 0:
         raise ValueError("measured_max_ticket_seconds must be non-negative")
     local_dt = when.astimezone(tz) if when.tzinfo is not None else when.replace(tzinfo=tz)
@@ -48,11 +80,9 @@ def is_in_backup_window(
     if start <= t < end:
         return True
     if measured_max_ticket_seconds > 0:
-        next_start_date = local_dt.date() if t < start else local_dt.date() + dt.timedelta(days=1)
-        next_start_dt = dt.datetime.combine(next_start_date, start, tzinfo=tz)
-        remaining_s = (
-            next_start_dt.astimezone(dt.UTC) - local_dt.astimezone(dt.UTC)
-        ).total_seconds()
+        when_utc = local_dt.astimezone(dt.UTC)
+        next_start_utc = _next_window_start_utc(local_dt, tz=tz, start=start)
+        remaining_s = (next_start_utc - when_utc).total_seconds()
         if remaining_s <= measured_max_ticket_seconds:
             return True
     return False
@@ -70,14 +100,13 @@ class HostSafetyGuard:
     measured_max_ticket_seconds: float = 0.0
     require_meminfo: bool = False
 
-    def check_boundary(self) -> str | None:
-        """Return a pause reason string if execution must yield, else None."""
+    def _check(self, *, margin_seconds: float) -> str | None:
         if self.handback_signal_path is not None and self.handback_signal_path.exists():
             return "card_handback"
 
         if self.enforce_backup_window and is_in_backup_window(
             self.now_fn(),
-            measured_max_ticket_seconds=self.measured_max_ticket_seconds,
+            measured_max_ticket_seconds=margin_seconds,
         ):
             return "backup_window"
 
@@ -89,6 +118,14 @@ class HostSafetyGuard:
             return "low_memory"
 
         return None
+
+    def check_boundary(self) -> str | None:
+        """Ticket-boundary check including pre-window `measured_max_ticket_seconds` margin."""
+        return self._check(margin_seconds=self.measured_max_ticket_seconds)
+
+    def check_mid_ticket(self) -> str | None:
+        """Between-turn check: enforces hand-back, hard backup window (margin=0), and RAM floor."""
+        return self._check(margin_seconds=0.0)
 
 
 def check_loopback_server_health(
@@ -113,12 +150,20 @@ def check_loopback_server_health(
 
 @dataclass(frozen=True)
 class ServerLifecycleHooks:
-    """Shell-free argv hooks to start/stop/check the single active model server."""
+    """Shell-free argv hooks to start/stop/poll the single active loopback model server."""
 
     health_url: str | None = None
     start_argv: tuple[str, ...] | None = None
     stop_argv: tuple[str, ...] | None = None
-    timeout_seconds: float = 15.0
+    timeout_seconds: float = 30.0
+    readiness_timeout_seconds: float = 30.0
+    readiness_poll_interval_seconds: float = 0.1
+
+    def __post_init__(self) -> None:
+        if self.health_url is not None:
+            validate_loopback_endpoint(self.health_url)
+        if self.start_argv and not self.health_url:
+            raise ArtifactError("health_url is required when start_argv is configured")
 
     def run_start(self) -> None:
         if self.start_argv:
@@ -143,6 +188,19 @@ class ServerLifecycleHooks:
             return True, "no_health_url_configured"
         return check_loopback_server_health(self.health_url)
 
+    def wait_until_ready(self) -> tuple[bool, str]:
+        if self.health_url is None:
+            return True, "no_health_url_configured"
+        deadline = time.monotonic() + max(0.0, self.readiness_timeout_seconds)
+        last_detail = "unprobed"
+        while True:
+            ok, last_detail = check_loopback_server_health(self.health_url)
+            if ok:
+                return True, last_detail
+            if time.monotonic() >= deadline:
+                return False, last_detail
+            time.sleep(max(0.01, self.readiness_poll_interval_seconds))
+
 
 def run_guarded_cycle(
     *,
@@ -150,36 +208,40 @@ def run_guarded_cycle(
     hooks: ServerLifecycleHooks | None,
     runner_fn: Callable[[Callable[[], str | None]], Any],
 ) -> dict[str, Any]:
-    """Run one guarded execution cycle: preflight, start server, run, and always stop server."""
+    """Run one guarded execution cycle: preflight, start+poll server, run, and always stop."""
     preflight_reason = guard.check_boundary()
     if preflight_reason is not None:
-        if hooks is not None:
-            hooks.run_stop()
         return {
             "paused_reason": preflight_reason,
             "server_started": False,
-            "server_stopped": hooks is not None,
+            "server_stopped": False,
             "status": "paused_preflight",
             "summary": None,
         }
 
-    if hooks is not None:
-        hooks.run_start()
-        ok, detail = hooks.check_ready()
-        if not ok:
-            hooks.run_stop()
-            raise ArtifactError(f"Model server failed readiness check: {detail}")
+    if hooks is None:
+        summary = runner_fn(guard.check_boundary)
+        return {
+            "paused_reason": getattr(summary, "paused_reason", None),
+            "server_started": False,
+            "server_stopped": False,
+            "status": getattr(summary, "status", "finished"),
+            "summary": summary,
+        }
 
     try:
+        hooks.run_start()
+        ok, detail = hooks.wait_until_ready()
+        if not ok:
+            raise ArtifactError(f"Model server failed readiness check: {detail}")
         summary = runner_fn(guard.check_boundary)
     finally:
-        if hooks is not None:
-            hooks.run_stop()
+        hooks.run_stop()
 
     return {
         "paused_reason": getattr(summary, "paused_reason", None),
-        "server_started": hooks is not None,
-        "server_stopped": hooks is not None,
+        "server_started": True,
+        "server_stopped": True,
         "status": getattr(summary, "status", "finished"),
         "summary": summary,
     }
