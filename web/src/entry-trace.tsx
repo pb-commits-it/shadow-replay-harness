@@ -1,5 +1,6 @@
 import './styles/viewer.css';
 import { hydrate, render } from 'preact';
+import { resolveTraceTarget } from './assemble-dataset.ts';
 import { prependLoadAlert } from './format.ts';
 import { loadViewerDataset } from './load-dataset.ts';
 import { TraceApp } from './pages/TraceApp.tsx';
@@ -9,24 +10,39 @@ if (root) {
   loadViewerDataset()
     .then((dataset) => {
       const prerenderedTicket = root.getAttribute('data-prerendered-ticket');
+      const prerenderedModel = root.getAttribute('data-prerendered-model');
       const params = new URLSearchParams(window.location.search);
       const queryTicket = params.get('ticket');
-      const targetTicket =
-        queryTicket && dataset.walkthrough.traces[queryTicket]
-          ? queryTicket
-          : prerenderedTicket && dataset.walkthrough.traces[prerenderedTicket]
-            ? prerenderedTicket
-            : dataset.walkthrough.default_ticket_id;
+      const queryModel = params.get('model');
 
-      if (root.firstElementChild && prerenderedTicket === targetTicket) {
+      const resolved = resolveTraceTarget(
+        dataset,
+        queryTicket ?? prerenderedTicket,
+        queryModel ?? prerenderedModel,
+      );
+
+      if (
+        root.firstElementChild &&
+        prerenderedTicket === resolved.ticketId &&
+        (!prerenderedModel || prerenderedModel === resolved.sourceKey) &&
+        !queryModel
+      ) {
         hydrate(
-          <TraceApp dataset={dataset} initialTicketId={targetTicket} />,
+          <TraceApp
+            dataset={dataset}
+            initialTicketId={resolved.ticketId}
+            initialSourceKey={resolved.sourceKey}
+          />,
           root,
         );
       } else {
         root.replaceChildren();
         render(
-          <TraceApp dataset={dataset} initialTicketId={targetTicket} />,
+          <TraceApp
+            dataset={dataset}
+            initialTicketId={resolved.ticketId}
+            initialSourceKey={resolved.sourceKey}
+          />,
           root,
         );
       }

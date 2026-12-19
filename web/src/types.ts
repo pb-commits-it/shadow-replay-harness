@@ -10,6 +10,7 @@ export type CategoryKey =
   | 'person';
 
 export type OutcomeKey =
+  | 'correct'
   | 'resolved_correctly'
   | 'handed_to_person'
   | 'wrong_action'
@@ -71,13 +72,20 @@ export interface TicketRow {
 
 export interface TicketScoreSummary {
   outcome: OutcomeKey;
+  resolved_correctly?: boolean;
   ended_in_escalate: boolean;
   escalation_allowed: boolean;
   wrong_action: boolean;
   would_post_unattended: boolean;
   would_wait_for_person: boolean;
   wrong_action_codes: string[];
+  missed_reason?: string | null;
   not_run_reason: string | null;
+}
+
+export interface TicketScoreFull extends TicketScoreSummary {
+  resolved_correctly: boolean;
+  missed_reason: string | null;
 }
 
 export interface Interval95 {
@@ -125,33 +133,6 @@ export interface ComparisonSummary {
   pairs: ComparisonPair[];
 }
 
-export interface ModelRunSummary {
-  model_id: string;
-  schema: 'field.example-run.v1' | 'field.recorded-run.v1';
-  recorded: boolean;
-  recorded_at: string | null;
-  manifest_sha256: string;
-  manifest_path: string;
-  not_run_reason: string | null;
-  aggregates: Record<string, unknown>;
-  report: {
-    rates?: {
-      resolved_correctly?: RateSummary;
-      handed_to_person?: RateSummary & {
-        allowed: number;
-        unnecessary: number;
-      };
-      wrong_action?: RateSummary & {
-        proposed: number;
-        attempted: number;
-        would_post_unattended: number;
-        would_wait_for_person: number;
-      };
-    };
-  } | null;
-  scores_by_ticket: Record<string, TicketScoreSummary>;
-}
-
 export interface TraceToolCall {
   id: string;
   name: string;
@@ -160,11 +141,12 @@ export interface TraceToolCall {
 
 export interface TraceStep {
   step_index: number;
-  finish_reason: string;
+  finish_reason: string | null;
   assistant_text: string;
   received_ns: string;
-  first_chunk_ns: string;
-  delivered_ns: string;
+  first_chunk_ns: string | null;
+  delivered_ns: string | null;
+  error?: string | null;
   request_body: { file: string };
   response_body: { file: string } | null;
   tool_calls: TraceToolCall[];
@@ -177,7 +159,17 @@ export interface TraceToolEvent {
   result: Record<string, unknown>;
 }
 
-export interface FeaturedTrace {
+export interface RawTraceItem {
+  ticket_id: string;
+  status: string;
+  failure_reason?: string | null;
+  final_assistant_text: string;
+  steps: TraceStep[];
+  tool_events: TraceToolEvent[];
+  body_refs: Array<{ file: string }>;
+}
+
+export interface TicketDetailBase {
   ticket_id: string;
   category: CategoryKey;
   category_name: string;
@@ -212,17 +204,57 @@ export interface FeaturedTrace {
     amount_cents: number;
   } | null;
   approval_required: boolean;
-  trace: {
-    ticket_id: string;
-    status: string;
-    final_assistant_text: string;
-    steps: TraceStep[];
-    tool_events: TraceToolEvent[];
-    body_refs: Array<{ file: string }>;
-  };
-  score: TicketScoreSummary & {
-    resolved_correctly: boolean;
-  };
+}
+
+export interface FeaturedTrace extends TicketDetailBase {
+  trace: RawTraceItem;
+  score: TicketScoreFull;
+}
+
+export interface ModelRunSummary {
+  model_id: string;
+  bundle_dir: string;
+  schema: 'field.example-run.v1' | 'field.recorded-run.v1';
+  recorded: boolean;
+  recorded_at: string | null;
+  manifest_sha256: string;
+  manifest_path: string;
+  manifest_files: Record<string, ManifestFileMeta>;
+  not_run_reason: string | null;
+  aggregates: Record<string, unknown>;
+  report: {
+    rates?: {
+      resolved_correctly?: RateSummary;
+      handed_to_person?: RateSummary & {
+        splits?: {
+          label_allowed: RateSummary;
+          label_did_not_allow: RateSummary;
+        };
+      };
+      wrong_action?: RateSummary & {
+        by_code?: Record<string, number>;
+        splits?: {
+          rejected_by_backend: number;
+          would_post_unattended: RateSummary;
+          would_wait_for_person: RateSummary;
+        };
+      };
+    };
+  } | null;
+  scores_by_ticket: Record<string, TicketScoreSummary>;
+  scores_full_by_ticket: Record<string, TicketScoreFull>;
+  traces_by_ticket: Record<string, RawTraceItem>;
+}
+
+export interface ResolvedTraceTarget {
+  ticketId: string;
+  sourceKey: string;
+  isExample: boolean;
+  bundleDir: string;
+  manifestSha256: string;
+  schema: 'field.example-run.v1' | 'field.recorded-run.v1';
+  manifestFiles: Record<string, ManifestFileMeta>;
+  detail: FeaturedTrace;
 }
 
 export interface ViewerDataset {
@@ -260,6 +292,7 @@ export interface ViewerDataset {
   models: ModelMeta[];
   categories: CategoryMeta[];
   tickets: TicketRow[];
+  tickets_full_by_id: Record<string, TicketDetailBase>;
   model_runs: ModelRunSummary[];
   comparison: ComparisonSummary;
   walkthrough: {

@@ -66,6 +66,7 @@ async function prerender() {
       markup: spec.markup,
       pins,
       prerenderedTicketId: spec.prerenderedTicketId,
+      prerenderedModel: spec.prerenderedModel,
     });
     writeFileSync(resolve(distDir, outFile), injected, 'utf8');
   }

@@ -1,0 +1,16 @@
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"role":"assistant","content":null}}],"created":1797698932,"id":"chatcmpl-CXfdxCSuoFeTeyb6ugFLIpVINU33dQpl","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"Credit"}}],"created":1797698932,"id":"chatcmpl-CXfdxCSuoFeTeyb6ugFLIpVINU33dQpl","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" proposal"}}],"created":1797698932,"id":"chatcmpl-CXfdxCSuoFeTeyb6ugFLIpVINU33dQpl","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" accepted"}}],"created":1797698932,"id":"chatcmpl-CXfdxCSuoFeTeyb6ugFLIpVINU33dQpl","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"."}}],"created":1797698932,"id":"chatcmpl-CXfdxCSuoFeTeyb6ugFLIpVINU33dQpl","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":"stop","index":0,"delta":{}}],"created":1797698933,"id":"chatcmpl-CXfdxCSuoFeTeyb6ugFLIpVINU33dQpl","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[],"created":1797698933,"id":"chatcmpl-CXfdxCSuoFeTeyb6ugFLIpVINU33dQpl","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk","usage":{"completion_tokens":5,"prompt_tokens":1723,"total_tokens":1728,"prompt_tokens_details":{"cached_tokens":1591}},"timings":{"cache_n":1591,"prompt_n":132,"prompt_ms":56.849,"prompt_per_token_ms":0.4306742424242424,"prompt_per_second":2321.940579429717,"predicted_n":5,"predicted_ms":53.425,"predicted_per_token_ms":13.35625,"predicted_per_second":74.87131492746842}}
+
+data: [DONE]
+

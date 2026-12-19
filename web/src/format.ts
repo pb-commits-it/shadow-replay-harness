@@ -135,7 +135,13 @@ export function outcomeCellClass(
   score: TicketScoreSummary | undefined,
 ): string {
   if (!score || score.outcome === 'not_run') return 'cell';
-  if (score.outcome === 'resolved_correctly') return 'cell cell-correct';
+  if (
+    score.outcome === 'correct' ||
+    score.outcome === 'resolved_correctly' ||
+    score.resolved_correctly
+  ) {
+    return 'cell cell-correct';
+  }
   if (score.outcome === 'handed_to_person') return 'cell cell-esc';
   if (score.outcome === 'missed') return 'cell cell-missed';
   if (score.would_post_unattended) return 'cell cell-wrong-auto';
@@ -144,6 +150,7 @@ export function outcomeCellClass(
 
 export function outcomeLabel(outcome: OutcomeKey): string {
   switch (outcome) {
+    case 'correct':
     case 'resolved_correctly':
       return 'Correct';
     case 'handed_to_person':

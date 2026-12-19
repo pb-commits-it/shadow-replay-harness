@@ -40,8 +40,19 @@ export function filterTickets(params: {
     }
     if (isModelRecorded && selectedRun) {
       const sc = selectedRun.scores_by_ticket[t.id];
-      if (outcomeFilter !== 'all' && sc?.outcome !== outcomeFilter) {
-        return false;
+      if (outcomeFilter !== 'all') {
+        if (
+          outcomeFilter === 'correct' ||
+          outcomeFilter === 'resolved_correctly'
+        ) {
+          const isCorrect =
+            sc?.outcome === 'correct' ||
+            sc?.outcome === 'resolved_correctly' ||
+            Boolean(sc?.resolved_correctly);
+          if (!isCorrect) return false;
+        } else if (sc?.outcome !== outcomeFilter) {
+          return false;
+        }
       }
       if (escalatedFilter === 'yes' && !sc?.ended_in_escalate) return false;
       if (escalatedFilter === 'no' && sc?.ended_in_escalate) return false;
@@ -111,8 +122,10 @@ export function TicketsView(props: {
             <p class="lead">
               All {dataset.set.held_out} frozen held-out tickets from public
               seed <code>{dataset.seed}</code>. The known outcome is each
-              ticket&apos;s dual-checked label. The agent&apos;s column fills in
-              when the replay runs, once for each of the three models.
+              ticket&apos;s dual-checked label.{' '}
+              {dataset.recorded_runs_present
+                ? "The agent's column shows the selected model's scored tool outcome, with a direct link to its step-by-step replay trace."
+                : "The agent's column fills in when the replay runs, once for each of the three models."}
             </p>
           </div>
           <p class="chip chip-hold chip-dot">
@@ -432,13 +445,22 @@ export function TicketsView(props: {
                             ) : (
                               <span class="notrun">Not run</span>
                             )}
-                            {r.has_walkthrough && (
+                            {isModelRecorded ? (
                               <a
                                 class="link-arrow"
-                                href={`trace-${r.id}.html`}
+                                href={`trace.html?ticket=${r.id}&model=${encodeURIComponent(selectedModelId)}`}
                               >
-                                {isEx ? 'Example trace' : 'Walkthrough'}
+                                Open trace
                               </a>
+                            ) : (
+                              r.has_walkthrough && (
+                                <a
+                                  class="link-arrow"
+                                  href={`trace-${r.id}.html`}
+                                >
+                                  {isEx ? 'Example trace' : 'Walkthrough'}
+                                </a>
+                              )
                             )}
                           </div>
                         </td>
@@ -490,10 +512,19 @@ export function TicketsView(props: {
                           </dd>
                         </div>
                       </dl>
-                      {r.has_walkthrough && (
-                        <a class="link-arrow" href={`trace-${r.id}.html`}>
-                          {isEx ? 'Example trace' : 'Walkthrough'}
+                      {isModelRecorded ? (
+                        <a
+                          class="link-arrow"
+                          href={`trace.html?ticket=${r.id}&model=${encodeURIComponent(selectedModelId)}`}
+                        >
+                          Open trace
                         </a>
+                      ) : (
+                        r.has_walkthrough && (
+                          <a class="link-arrow" href={`trace-${r.id}.html`}>
+                            {isEx ? 'Example trace' : 'Walkthrough'}
+                          </a>
+                        )
                       )}
                     </li>
                   );
