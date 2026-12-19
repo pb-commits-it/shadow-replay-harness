@@ -25,6 +25,7 @@ from shadow_replay.export import (
 )
 from shadow_replay.runner.run import run_model_replay
 from shadow_replay.tickets.generator import load_frozen_split
+from shadow_replay.verify_plugin import reject_bundle_private, reject_sse_private
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TICKETS_DIR = REPO_ROOT / "data" / "tickets"
@@ -983,3 +984,60 @@ def test_edited_journal_or_run_meta_rejected_before_export(tmp_path: Path) -> No
             bundles_root=tmp_path / "out",
             recorded=False,
         )
+
+
+def test_s11_reject_sse_private_and_dict_key_host_paths() -> None:
+    """S11: Scan JSON object keys for extended host paths and pin reject_sse_private directly."""
+    for bad_obj in (
+        {"/private/tmp/leak": 1},
+        {"~/models/weights.gguf": "ok"},
+        {"C:\\temp\\run.json": True},
+        '{"/tmp/nested-key": "value"}',
+    ):
+        with pytest.raises(ArtifactError, match="Private"):
+            reject_bundle_private(bad_obj)
+
+    benign_sse = (
+        b'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_0",'
+        b'"function":{"name":"escalate","arguments":"{\\"reason\\":\\"Plan A:\\\\n"}}]}}]}\n\n'
+        b'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,'
+        b'"function":{"arguments":"8 \\\\\\\\times\\"}"}}]}}]}\n\n'
+        b"data: [DONE]\n\n"
+    )
+    reject_sse_private(benign_sse)
+
+    split_path_sse = (
+        b'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_0",'
+        b'"function":{"name":"escalate","arguments":"{\\"reason\\":\\"/private/"}}]}}]}\n\n'
+        b'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,'
+        b'"function":{"arguments":"tmp/leak\\"}"}}]}}]}\n\n'
+        b"data: [DONE]\n\n"
+    )
+    with pytest.raises(ArtifactError, match="Private"):
+        reject_sse_private(split_path_sse)
+
+    key_path_sse = (
+        b'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_0",'
+        b'"function":{"name":"escalate","arguments":"{\\"/private/tmp/key\\":1}"}}]}}]}\n\n'
+        b"data: [DONE]\n\n"
+    )
+    with pytest.raises(ArtifactError, match="Private"):
+        reject_sse_private(key_path_sse)
+
+    choice1_sse = (
+        b'data: {"choices":[{"index":0,"delta":{"content":"ok"}},'
+        b'{"index":1,"delta":{"tool_calls":[{"index":0,"function":'
+        b'{"name":"escalate","arguments":"{\\"p\\":\\"/private/tmp/c1\\"}"}}]}}]}\n\n'
+        b"data: [DONE]\n\n"
+    )
+    with pytest.raises(ArtifactError, match="Private"):
+        reject_sse_private(choice1_sse)
+
+    after_done_sse = (
+        b'data: {"choices":[{"index":0,"delta":{"content":"ok"}}]}\n\n'
+        b"data: [DONE]\n\n"
+        b'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":'
+        b'{"name":"escalate","arguments":"{\\"p\\":\\"/private/tmp/post\\"}"}}]}}]}\n\n'
+    )
+    with pytest.raises(ArtifactError, match="Private"):
+        reject_sse_private(after_done_sse)

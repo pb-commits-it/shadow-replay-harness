@@ -1,6 +1,6 @@
 # Case Study Draft · Shadow Replay Before Launch (`shadow-replay-harness`)
 
-> **Demo · fictional client · synthetic data.** Fictional client (**Cotter & Key**), 100% synthetic data (`support-replay-v1`). Replay execution on **one 12 GB RTX 5070** has not run yet. Every model accuracy, escalation, wrong-action, latency, and VRAM figure below reads **`to be measured`** until Slice 9 bundles are published and checked by `field-kit recorded verify`.
+> **Demo · fictional client · synthetic data.** Fictional client (**Cotter & Key**), 100% synthetic data (`support-replay-v1`). Replay execution on **one 12 GB RTX 5070** has not run yet. Every model accuracy, escalation, wrong-action, latency, and VRAM figure below reads **`to be measured`** until the replay bundles are published and checked by `field-kit recorded verify`.
 
 ## 1. The problem
 

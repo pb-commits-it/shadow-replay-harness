@@ -36,7 +36,9 @@ from shadow_replay.pilot import run_development_pilot, run_dryrun_pilot_suite
 from shadow_replay.runner.guard import (
     HostSafetyGuard,
     ServerLifecycleHooks,
+    release_gpu_lock,
     run_guarded_cycle,
+    try_acquire_gpu_lock,
 )
 from shadow_replay.runner.run import run_model_replay
 from shadow_replay.tickets.generator import (
@@ -212,19 +214,39 @@ def _cmd_run(args: argparse.Namespace) -> int:
     guard = _build_cli_guard(args, split=sp)
     weights_sha = _resolve_weights_sha256(args)
     commitments_path = Path(args.commitments_file) if sp == "held-out" else None
-    summary = run_model_replay(
-        run_dir=Path(args.run_dir),
-        model_id=args.model,
-        endpoint_url=args.endpoint,
-        tickets=tickets,
-        dataset_manifest_sha256=manifest_sha,
-        weights_sha256=weights_sha,
-        server_build=args.server_build,
-        pause_check=guard.check_boundary,
-        mid_ticket_pause_check=guard.check_mid_ticket,
-        commitments_path=commitments_path,
-        tickets_dir=tickets_dir if commitments_path is not None else None,
-    )
+    gpu_lock_path = Path(args.gpu_lock_file) if args.gpu_lock_file else None
+    lock_fh = try_acquire_gpu_lock(gpu_lock_path) if gpu_lock_path is not None else None
+    if gpu_lock_path is not None and lock_fh is None:
+        print(
+            json.dumps(
+                {
+                    "completed_count": 0,
+                    "failed_final_count": 0,
+                    "journal_head_sha256": None,
+                    "paused_reason": "gpu_busy",
+                    "status": "paused_preflight",
+                    "total_tickets": len(tickets),
+                },
+                sort_keys=True,
+            )
+        )
+        return 2
+    try:
+        summary = run_model_replay(
+            run_dir=Path(args.run_dir),
+            model_id=args.model,
+            endpoint_url=args.endpoint,
+            tickets=tickets,
+            dataset_manifest_sha256=manifest_sha,
+            weights_sha256=weights_sha,
+            server_build=args.server_build,
+            pause_check=guard.check_boundary,
+            mid_ticket_pause_check=guard.check_mid_ticket,
+            commitments_path=commitments_path,
+            tickets_dir=tickets_dir if commitments_path is not None else None,
+        )
+    finally:
+        release_gpu_lock(lock_fh)
     print(
         json.dumps(
             {
@@ -277,9 +299,11 @@ def _cmd_guard(args: argparse.Namespace) -> int:
         if has_hooks
         else None
     )
+    gpu_lock_path = Path(args.gpu_lock_file) if args.gpu_lock_file else None
     cycle = run_guarded_cycle(
         guard=guard,
         hooks=hooks,
+        gpu_lock_path=gpu_lock_path,
         runner_fn=lambda pause_fn: run_model_replay(
             run_dir=Path(args.run_dir),
             model_id=args.model,
@@ -315,13 +339,17 @@ def _cmd_guard(args: argparse.Namespace) -> int:
 def _cmd_pilot(args: argparse.Namespace) -> int:
     tickets_dir = Path(args.tickets_dir)
     commitments_path = Path(args.commitments_file)
+    gpu_lock_path = Path(args.gpu_lock_file) if args.gpu_lock_file else None
     if args.dry_run:
         suite = run_dryrun_pilot_suite(
             pilot_root=Path(args.pilot_dir),
             tickets_dir=tickets_dir,
             commitments_path=commitments_path,
+            gpu_lock_path=gpu_lock_path,
         )
         print(json.dumps(suite, sort_keys=True))
+        if any(m["status"] in ("paused", "paused_preflight") for m in suite["models"]):
+            return 2
         return 0
 
     if not args.model or not args.endpoint:
@@ -347,9 +375,10 @@ def _cmd_pilot(args: argparse.Namespace) -> int:
         weights_sha256=weights_sha,
         guard=guard,
         hooks=hooks,
+        gpu_lock_path=gpu_lock_path,
     )
     print(json.dumps(receipt, sort_keys=True))
-    if receipt["status"] == "paused":
+    if receipt["status"] in ("paused", "paused_preflight"):
         return 2
     if receipt["status"] in ("not_run", "error"):
         return 3
@@ -599,6 +628,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--weights-file")
     p_run.add_argument("--server-build")
     p_run.add_argument("--handback-file")
+    p_run.add_argument("--gpu-lock-file")
     p_run.add_argument("--max-ticket-seconds", type=float, default=0.0)
     p_run.add_argument("--no-backup-guard", action="store_true")
     p_run.add_argument("--require-meminfo", action="store_true")
@@ -617,6 +647,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_guard.add_argument("--weights-file")
     p_guard.add_argument("--server-build")
     p_guard.add_argument("--handback-file")
+    p_guard.add_argument("--gpu-lock-file")
     p_guard.add_argument("--max-ticket-seconds", type=float, default=0.0)
     p_guard.add_argument("--no-backup-guard", action="store_true")
     p_guard.add_argument("--require-meminfo", action="store_true")
@@ -635,6 +666,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_pilot.add_argument("--weights-sha256")
     p_pilot.add_argument("--weights-file")
     p_pilot.add_argument("--handback-file")
+    p_pilot.add_argument("--gpu-lock-file")
     p_pilot.add_argument("--max-ticket-seconds", type=float, default=0.0)
     p_pilot.add_argument("--dry-run", action="store_true")
     p_pilot.add_argument("--no-backup-guard", action="store_true")

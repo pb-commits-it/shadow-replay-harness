@@ -133,9 +133,12 @@ def reject_bundle_private(value: Any) -> None:
     reject_private(value)
     if isinstance(value, dict):
         for key, child in value.items():
-            norm = re.sub(r"[^a-z0-9]", "", str(key).casefold())
+            key_str = str(key)
+            norm = re.sub(r"[^a-z0-9]", "", key_str.casefold())
             if norm in _EXTENDED_PRIVATE_KEYS:
                 raise ArtifactError(f"Private field forbidden in bundle: {key!r}")
+            if _EXTENDED_PRIVATE_PATH_RE.search(key_str):
+                raise ArtifactError("Private host path or credentialed URI forbidden in bundle")
             reject_bundle_private(child)
     elif isinstance(value, list):
         for item in value:
@@ -154,34 +157,48 @@ def reject_bundle_private(value: Any) -> None:
             raise ArtifactError("Private host path or credentialed URI forbidden in bundle")
 
 
-def _scrub_streamed_tool_arg_fragments(obj: Any) -> Any:
-    """Mask streamed tool_calls[].function.arguments fragments (checked once reassembled)."""
-    if isinstance(obj, dict):
-        out: dict[str, Any] = {}
-        for k, v in obj.items():
-            if k == "tool_calls" and isinstance(v, list):
-                masked_calls: list[Any] = []
-                for tc in v:
-                    if isinstance(tc, dict) and isinstance(tc.get("function"), dict):
-                        fn_copy = dict(tc["function"])
-                        if isinstance(fn_copy.get("arguments"), str):
-                            fn_copy["arguments"] = ""
-                        tc_copy = dict(tc)
-                        tc_copy["function"] = fn_copy
-                        masked_calls.append(_scrub_streamed_tool_arg_fragments(tc_copy))
-                    else:
-                        masked_calls.append(_scrub_streamed_tool_arg_fragments(tc))
-                out[k] = masked_calls
-            else:
-                out[k] = _scrub_streamed_tool_arg_fragments(v)
-        return out
-    if isinstance(obj, list):
-        return [_scrub_streamed_tool_arg_fragments(x) for x in obj]
-    return obj
+def _scrub_choice0_streamed_tool_args(chunk: Any) -> Any:
+    """Mask only choices[0].delta.tool_calls[].function.arguments (checked once reassembled)."""
+    if not isinstance(chunk, dict):
+        return chunk
+    choices = chunk.get("choices")
+    if not isinstance(choices, list) or not choices:
+        return chunk
+    choice0 = choices[0]
+    if not isinstance(choice0, dict):
+        return chunk
+    delta = choice0.get("delta")
+    if not isinstance(delta, dict):
+        return chunk
+    tcs = delta.get("tool_calls")
+    if not isinstance(tcs, list):
+        return chunk
+
+    masked_tcs: list[Any] = []
+    for tc in tcs:
+        if isinstance(tc, dict) and isinstance(tc.get("function"), dict):
+            fn_copy = dict(tc["function"])
+            if isinstance(fn_copy.get("arguments"), str):
+                fn_copy["arguments"] = ""
+            tc_copy = dict(tc)
+            tc_copy["function"] = fn_copy
+            masked_tcs.append(tc_copy)
+        else:
+            masked_tcs.append(tc)
+
+    delta_copy = dict(delta)
+    delta_copy["tool_calls"] = masked_tcs
+    choice0_copy = dict(choice0)
+    choice0_copy["delta"] = delta_copy
+    choices_copy = [choice0_copy, *choices[1:]]
+    out = dict(chunk)
+    out["choices"] = choices_copy
+    return out
 
 
 def reject_sse_private(sse_bytes: bytes) -> None:
     """Enforce privacy boundary over decoded SSE chunks and reassembled tool-call arguments."""
+    saw_done = False
     for raw_line in sse_bytes.split(b"\n"):
         try:
             decoded = raw_line.rstrip(b"\r").decode("utf-8", errors="strict")
@@ -194,14 +211,20 @@ def reject_sse_private(sse_bytes: bytes) -> None:
             reject_bundle_private(decoded)
             continue
         payload = stripped[5:].strip()
-        if not payload or payload == "[DONE]":
+        if not payload:
+            continue
+        if saw_done:
+            reject_bundle_private(payload)
+            continue
+        if payload == "[DONE]":
+            saw_done = True
             continue
         try:
             chunk = parse_strict_json(payload)
         except Exception:
             reject_bundle_private(payload)
             continue
-        reject_bundle_private(_scrub_streamed_tool_arg_fragments(chunk))
+        reject_bundle_private(_scrub_choice0_streamed_tool_args(chunk))
 
     sse_text, sse_calls, _, _, _ = parse_sse_wire_bytes(sse_bytes)
     reject_bundle_private(sse_text)

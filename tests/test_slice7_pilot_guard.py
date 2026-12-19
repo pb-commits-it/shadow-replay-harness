@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import datetime as dt
+import fcntl
 import json
 import subprocess
 import sys
@@ -760,3 +761,241 @@ def test_dryrun_pilot_honest_incomplete_on_pause_and_pinned_gpu_pilot(
     finally:
         err_server.shutdown()
         err_server.server_close()
+
+
+def test_r3_s1_dryrun_pilot_succeeds_against_pinned_commitments(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R3-S1: pilot --dry-run without CLI weights flags succeeds on pinned commitments."""
+    monkeypatch.setattr(
+        "shadow_replay.runner.guard.read_linux_mem_available_bytes",
+        lambda: MIN_MEM_AVAILABLE_BYTES + 4 * 1024**3,
+    )
+    pinned_all = tmp_path / "commitments" / "pinned-all.json"
+    write_commitments(
+        pinned_all,
+        TICKETS_DIR,
+        weights_by_model={
+            "Qwen3-8B": "11" * 32,
+            "Mistral-Nemo-Instruct-2407": "22" * 32,
+            "Qwen3-14B": "33" * 32,
+        },
+    )
+
+    dry_dir = tmp_path / "dryrun-on-pinned"
+    rc = cli_main(
+        [
+            "pilot",
+            "--dry-run",
+            "--pilot-dir",
+            str(dry_dir),
+            "--tickets-dir",
+            str(TICKETS_DIR),
+            "--commitments-file",
+            str(pinned_all),
+        ]
+    )
+    assert rc == 0
+    suite = parse_strict_json((dry_dir / "pilot_suite_receipt.json").read_text(encoding="utf-8"))
+    assert all(m["fit_status"] == "fits" and m["completed_count"] == 10 for m in suite["models"])
+    for model_id in ("qwen3-8b", "mistral-nemo-instruct-2407", "qwen3-14b"):
+        meta = parse_strict_json((dry_dir / model_id / "run_meta.json").read_text(encoding="utf-8"))
+        assert meta["weights_sha256"] is None
+
+    # Explicit mismatching weights_sha256 on dry-run still fails closed
+    with pytest.raises(ArtifactError, match="weights_sha256"):
+        run_development_pilot(
+            pilot_dir=tmp_path / "dryrun-bad-explicit",
+            tickets_dir=TICKETS_DIR,
+            model_id="Qwen3-8B",
+            endpoint_url="http://127.0.0.1:9999",
+            commitments_path=pinned_all,
+            dry_run=True,
+            weights_sha256="ff" * 32,
+        )
+
+    # Non-dry-run pilot without --weights-file/--weights-sha256 still fails closed
+    assert (
+        cli_main(
+            [
+                "pilot",
+                "--pilot-dir",
+                str(tmp_path / "live-missing-weights"),
+                "--tickets-dir",
+                str(TICKETS_DIR),
+                "--commitments-file",
+                str(pinned_all),
+                "--model",
+                "Qwen3-8B",
+                "--endpoint",
+                "http://127.0.0.1:9999",
+                "--no-backup-guard",
+            ]
+        )
+        == 1
+    )
+
+
+def test_gpu_lock_file_busy_preflight_and_release_after_stop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Advisory --gpu-lock-file pauses cleanly when held and unlocks strictly after run_stop()."""
+    monkeypatch.setattr(
+        "shadow_replay.runner.guard.read_linux_mem_available_bytes",
+        lambda: MIN_MEM_AVAILABLE_BYTES + 4 * 1024**3,
+    )
+    lock_path = tmp_path / "gpu.lock"
+    safe_guard = HostSafetyGuard(
+        now_fn=lambda: dt.datetime(2026, 12, 18, 13, 0, tzinfo=BACKUP_TZ),
+        mem_available_fn=lambda: MIN_MEM_AVAILABLE_BYTES + 4 * 1024**3,
+    )
+    pinned_path = tmp_path / "commitments" / "pinned.json"
+    fake_weights = tmp_path / "model.gguf"
+    fake_weights.write_bytes(b"synthetic-weights-bytes")
+    w_sha = sha256_hex(fake_weights.read_bytes())
+    write_commitments(pinned_path, TICKETS_DIR, weights_by_model={"Qwen3-8B": w_sha})
+
+    def _is_locked_externally(p: Path) -> bool:
+        with p.open("a+b") as probe:
+            try:
+                fcntl.flock(probe.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+            fcntl.flock(probe.fileno(), fcntl.LOCK_UN)
+            return False
+
+    events: list[tuple[str, bool]] = []
+
+    class _LockProbeHooks(ServerLifecycleHooks):
+        def run_start(self) -> None:
+            events.append(("start", _is_locked_externally(lock_path)))
+
+        def wait_until_ready(self) -> tuple[bool, str]:
+            return True, "healthy:200"
+
+        def run_stop(self) -> None:
+            events.append(("stop", _is_locked_externally(lock_path)))
+
+    # 1. While another process/descriptor holds LOCK_EX, guard/run/pilot return paused_preflight
+    with lock_path.open("a+b") as held:
+        fcntl.flock(held.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        busy_cycle = run_guarded_cycle(
+            guard=safe_guard,
+            hooks=_LockProbeHooks(),
+            gpu_lock_path=lock_path,
+            runner_fn=lambda _p: pytest.fail("runner_fn must not run while gpu lock is held"),
+        )
+        assert busy_cycle == {
+            "paused_reason": "gpu_busy",
+            "server_started": False,
+            "server_stopped": False,
+            "status": "paused_preflight",
+            "summary": None,
+        }
+        assert events == []
+
+        assert (
+            cli_main(
+                [
+                    "guard",
+                    "--run-dir",
+                    str(tmp_path / "busy-guard"),
+                    "--tickets-dir",
+                    str(TICKETS_DIR),
+                    "--split",
+                    "development",
+                    "--model",
+                    "Qwen3-8B",
+                    "--endpoint",
+                    "http://127.0.0.1:9999",
+                    "--no-backup-guard",
+                    "--gpu-lock-file",
+                    str(lock_path),
+                ]
+            )
+            == 2
+        )
+        assert (
+            cli_main(
+                [
+                    "run",
+                    "--run-dir",
+                    str(tmp_path / "busy-run"),
+                    "--tickets-dir",
+                    str(TICKETS_DIR),
+                    "--split",
+                    "development",
+                    "--model",
+                    "Qwen3-8B",
+                    "--endpoint",
+                    "http://127.0.0.1:9999",
+                    "--no-backup-guard",
+                    "--gpu-lock-file",
+                    str(lock_path),
+                ]
+            )
+            == 2
+        )
+        busy_pilot_dir = tmp_path / "busy-pilot"
+        assert (
+            cli_main(
+                [
+                    "pilot",
+                    "--pilot-dir",
+                    str(busy_pilot_dir),
+                    "--tickets-dir",
+                    str(TICKETS_DIR),
+                    "--commitments-file",
+                    str(pinned_path),
+                    "--model",
+                    "Qwen3-8B",
+                    "--weights-file",
+                    str(fake_weights),
+                    "--endpoint",
+                    "http://127.0.0.1:9999",
+                    "--no-backup-guard",
+                    "--gpu-lock-file",
+                    str(lock_path),
+                ]
+            )
+            == 2
+        )
+        busy_rec = parse_strict_json(
+            (busy_pilot_dir / "pilot_receipt.json").read_text(encoding="utf-8")
+        )
+        assert busy_rec["paused_reason"] == "gpu_busy"
+        assert busy_rec["status"] == "paused_preflight"
+        assert busy_rec["fit_status"] == "incomplete"
+        fcntl.flock(held.fileno(), fcntl.LOCK_UN)
+
+    # 2. When free, lock is held during run_start(), runner_fn(), AND run_stop(), then released!
+    class _DummySummary:
+        status = "finished"
+        paused_reason = None
+
+    def _run_probe(_p: object) -> _DummySummary:
+        events.append(("run", _is_locked_externally(lock_path)))
+        return _DummySummary()
+
+    ok_cycle = run_guarded_cycle(
+        guard=safe_guard,
+        hooks=_LockProbeHooks(),
+        gpu_lock_path=lock_path,
+        runner_fn=_run_probe,
+    )
+    assert ok_cycle["status"] == "finished"
+    assert ok_cycle["server_started"] is True and ok_cycle["server_stopped"] is True
+    assert events == [("start", True), ("run", True), ("stop", True)]
+    assert _is_locked_externally(lock_path) is False
+
+    # 3. Even when runner_fn raises, lock stays held through run_stop() and is released after!
+    events.clear()
+    with pytest.raises(RuntimeError, match="boom"):
+        run_guarded_cycle(
+            guard=safe_guard,
+            hooks=_LockProbeHooks(),
+            gpu_lock_path=lock_path,
+            runner_fn=lambda _p: (_ for _ in ()).throw(RuntimeError("boom")),
+        )
+    assert events == [("start", True), ("stop", True)]
+    assert _is_locked_externally(lock_path) is False

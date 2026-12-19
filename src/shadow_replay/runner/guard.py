@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import datetime as dt
+import fcntl
 import http.client
 import subprocess
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 from zoneinfo import ZoneInfo
 
 from shadow_replay.canonical import ArtifactError
@@ -202,13 +203,38 @@ class ServerLifecycleHooks:
             time.sleep(max(0.01, self.readiness_poll_interval_seconds))
 
 
+def try_acquire_gpu_lock(gpu_lock_path: Path) -> BinaryIO | None:
+    """Acquire non-blocking exclusive flock on `gpu_lock_path`, or return None if held."""
+    gpu_lock_path.parent.mkdir(parents=True, exist_ok=True)
+    fh = gpu_lock_path.open("a+b")
+    try:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        fh.close()
+        return None
+    except BaseException:
+        fh.close()
+        raise
+    return fh
+
+
+def release_gpu_lock(lock_fh: BinaryIO | None) -> None:
+    """Release exclusive flock and close file descriptor if held."""
+    if lock_fh is not None:
+        try:
+            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+        finally:
+            lock_fh.close()
+
+
 def run_guarded_cycle(
     *,
     guard: HostSafetyGuard,
     hooks: ServerLifecycleHooks | None,
     runner_fn: Callable[[Callable[[], str | None]], Any],
+    gpu_lock_path: Path | None = None,
 ) -> dict[str, Any]:
-    """Run one guarded execution cycle: preflight, start+poll server, run, and always stop."""
+    """Run one guarded execution cycle: preflight, lock, start+poll server, run, stop, unlock."""
     preflight_reason = guard.check_boundary()
     if preflight_reason is not None:
         return {
@@ -219,29 +245,44 @@ def run_guarded_cycle(
             "summary": None,
         }
 
-    if hooks is None:
-        summary = runner_fn(guard.check_boundary)
+    lock_fh: BinaryIO | None = None
+    if gpu_lock_path is not None:
+        lock_fh = try_acquire_gpu_lock(gpu_lock_path)
+        if lock_fh is None:
+            return {
+                "paused_reason": "gpu_busy",
+                "server_started": False,
+                "server_stopped": False,
+                "status": "paused_preflight",
+                "summary": None,
+            }
+
+    try:
+        if hooks is None:
+            summary = runner_fn(guard.check_boundary)
+            return {
+                "paused_reason": getattr(summary, "paused_reason", None),
+                "server_started": False,
+                "server_stopped": False,
+                "status": getattr(summary, "status", "finished"),
+                "summary": summary,
+            }
+
+        try:
+            hooks.run_start()
+            ok, detail = hooks.wait_until_ready()
+            if not ok:
+                raise ArtifactError(f"Model server failed readiness check: {detail}")
+            summary = runner_fn(guard.check_boundary)
+        finally:
+            hooks.run_stop()
+
         return {
             "paused_reason": getattr(summary, "paused_reason", None),
-            "server_started": False,
-            "server_stopped": False,
+            "server_started": True,
+            "server_stopped": True,
             "status": getattr(summary, "status", "finished"),
             "summary": summary,
         }
-
-    try:
-        hooks.run_start()
-        ok, detail = hooks.wait_until_ready()
-        if not ok:
-            raise ArtifactError(f"Model server failed readiness check: {detail}")
-        summary = runner_fn(guard.check_boundary)
     finally:
-        hooks.run_stop()
-
-    return {
-        "paused_reason": getattr(summary, "paused_reason", None),
-        "server_started": True,
-        "server_stopped": True,
-        "status": getattr(summary, "status", "finished"),
-        "summary": summary,
-    }
+        release_gpu_lock(lock_fh)

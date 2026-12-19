@@ -352,6 +352,7 @@ def run_model_replay(
     mid_ticket_pause_check: Callable[[], str | None] | None = None,
     commitments_path: Path | None = None,
     tickets_dir: Path | None = None,
+    dry_run: bool = False,
 ) -> ReplayRunSummary:
     """Run or resume one model across tickets with write-once records and journal."""
     active_policy = policy or load_support_policy()
@@ -388,12 +389,18 @@ def run_model_replay(
             )
         committed_w_sha = committed_by_id[model_id].get("weights_sha256")
         if touches_held_out:
+            if dry_run:
+                raise ArtifactError("Held-out replay cannot run with dry_run=True")
             if not is_valid_sha256_hex(committed_w_sha) or weights_sha256 != committed_w_sha:
                 raise ArtifactError(
                     f"Held-out replay requires weights_sha256 matching pre-registered pin for "
                     f"{model_id!r}"
                 )
-        elif committed_w_sha is not None and weights_sha256 != committed_w_sha:
+        elif (
+            committed_w_sha is not None
+            and not (dry_run and weights_sha256 is None)
+            and weights_sha256 != committed_w_sha
+        ):
             raise ArtifactError(
                 f"Development replay weights_sha256 disagrees with pinned commitment for "
                 f"{model_id!r}"
