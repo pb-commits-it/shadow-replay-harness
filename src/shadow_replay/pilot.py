@@ -24,7 +24,12 @@ from shadow_replay.commitments import (
     select_longest_development_tickets,
     verify_commitments,
 )
-from shadow_replay.runner.guard import HostSafetyGuard, ServerLifecycleHooks
+from shadow_replay.runner.guard import (
+    HostSafetyGuard,
+    ServerLifecycleHooks,
+    release_gpu_lock,
+    try_acquire_gpu_lock,
+)
 from shadow_replay.runner.journal import reconstruct_journal_state
 from shadow_replay.runner.records import RunRecordStore
 from shadow_replay.runner.run import DEFAULT_STEP_BUDGET, run_model_replay
@@ -188,6 +193,7 @@ def run_development_pilot(
     dry_run: bool = False,
     guard: HostSafetyGuard | None = None,
     hooks: ServerLifecycleHooks | None = None,
+    gpu_lock_path: Path | None = None,
     step_budget: int = DEFAULT_STEP_BUDGET,
     count: int = PILOT_TICKET_COUNT,
 ) -> dict[str, Any]:
@@ -271,66 +277,102 @@ def run_development_pilot(
             (pilot_dir / "pilot_receipt.json").write_bytes(canonical_bytes(paused_receipt) + b"\n")
             return paused_receipt
 
-    try:
-        if hooks is not None:
-            hooks.run_start()
-            ok, detail = hooks.wait_until_ready()
-            if not ok:
-                not_run_receipt = {
-                    "commitments_sha256": commitments_sha256,
-                    "completed_count": 0,
-                    "failed_final_count": 0,
-                    "finished": False,
-                    "fit_status": "not_run",
-                    "journal_head_sha256": None,
-                    "max_prompt_chars": max(
-                        len(str(t["agent_input"]["message"])) for t in selected
-                    ),
-                    "max_rendered_request_bytes": max(rendered_request_sizes),
-                    "max_steps_observed": 0,
-                    "max_ticket_seconds": None,
-                    "median_ticket_seconds": None,
-                    "min_prompt_chars": min(
-                        len(str(t["agent_input"]["message"])) for t in selected
-                    ),
-                    "min_rendered_request_bytes": min(rendered_request_sizes),
-                    "model_id": model_id,
-                    "not_run_reason": f"server_readiness_failed:{detail}",
-                    "paused_reason": None,
-                    "schema": "support.pilot-receipt.v1",
-                    "selected_ticket_ids": selected_ids,
-                    "split": "development",
-                    "status": "not_run",
-                    "tokens_per_second": None,
-                }
-                pilot_dir.mkdir(parents=True, exist_ok=True)
-                (pilot_dir / "pilot_receipt.json").write_bytes(
-                    canonical_bytes(not_run_receipt) + b"\n"
-                )
-                return not_run_receipt
+    lock_fh = try_acquire_gpu_lock(gpu_lock_path) if gpu_lock_path is not None else None
+    if gpu_lock_path is not None and lock_fh is None:
+        busy_receipt = {
+            "commitments_sha256": commitments_sha256,
+            "completed_count": 0,
+            "failed_final_count": 0,
+            "finished": False,
+            "fit_status": "incomplete",
+            "journal_head_sha256": None,
+            "max_prompt_chars": max(len(str(t["agent_input"]["message"])) for t in selected),
+            "max_rendered_request_bytes": max(rendered_request_sizes),
+            "max_steps_observed": 0,
+            "max_ticket_seconds": None,
+            "median_ticket_seconds": None,
+            "min_prompt_chars": min(len(str(t["agent_input"]["message"])) for t in selected),
+            "min_rendered_request_bytes": min(rendered_request_sizes),
+            "model_id": model_id,
+            "not_run_reason": None,
+            "paused_reason": "gpu_busy",
+            "schema": "support.pilot-receipt.v1",
+            "selected_ticket_ids": selected_ids,
+            "split": "development",
+            "status": "paused_preflight",
+            "tokens_per_second": None,
+        }
+        pilot_dir.mkdir(parents=True, exist_ok=True)
+        (pilot_dir / "pilot_receipt.json").write_bytes(canonical_bytes(busy_receipt) + b"\n")
+        return busy_receipt
 
-        effective_weights_sha = (
-            weights_sha256
-            if dry_run
-            else (weights_sha256 or (str(committed_w_sha) if committed_w_sha is not None else None))
-        )
-        summary = run_model_replay(
-            run_dir=pilot_dir,
-            model_id=model_id,
-            endpoint_url=endpoint_url,
-            tickets=tuple(selected),
-            dataset_manifest_sha256=manifest_sha,
-            policy=policy,
-            step_budget=step_budget,
-            weights_sha256=effective_weights_sha,
-            pause_check=guard.check_boundary if guard is not None else None,
-            mid_ticket_pause_check=guard.check_mid_ticket if guard is not None else None,
-            commitments_path=commitments_path,
-            tickets_dir=tickets_dir,
-        )
+    try:
+        try:
+            if hooks is not None:
+                hooks.run_start()
+                ok, detail = hooks.wait_until_ready()
+                if not ok:
+                    not_run_receipt = {
+                        "commitments_sha256": commitments_sha256,
+                        "completed_count": 0,
+                        "failed_final_count": 0,
+                        "finished": False,
+                        "fit_status": "not_run",
+                        "journal_head_sha256": None,
+                        "max_prompt_chars": max(
+                            len(str(t["agent_input"]["message"])) for t in selected
+                        ),
+                        "max_rendered_request_bytes": max(rendered_request_sizes),
+                        "max_steps_observed": 0,
+                        "max_ticket_seconds": None,
+                        "median_ticket_seconds": None,
+                        "min_prompt_chars": min(
+                            len(str(t["agent_input"]["message"])) for t in selected
+                        ),
+                        "min_rendered_request_bytes": min(rendered_request_sizes),
+                        "model_id": model_id,
+                        "not_run_reason": f"server_readiness_failed:{detail}",
+                        "paused_reason": None,
+                        "schema": "support.pilot-receipt.v1",
+                        "selected_ticket_ids": selected_ids,
+                        "split": "development",
+                        "status": "not_run",
+                        "tokens_per_second": None,
+                    }
+                    pilot_dir.mkdir(parents=True, exist_ok=True)
+                    (pilot_dir / "pilot_receipt.json").write_bytes(
+                        canonical_bytes(not_run_receipt) + b"\n"
+                    )
+                    return not_run_receipt
+
+            effective_weights_sha = (
+                weights_sha256
+                if dry_run
+                else (
+                    weights_sha256
+                    or (str(committed_w_sha) if committed_w_sha is not None else None)
+                )
+            )
+            summary = run_model_replay(
+                run_dir=pilot_dir,
+                model_id=model_id,
+                endpoint_url=endpoint_url,
+                tickets=tuple(selected),
+                dataset_manifest_sha256=manifest_sha,
+                policy=policy,
+                step_budget=step_budget,
+                weights_sha256=effective_weights_sha,
+                pause_check=guard.check_boundary if guard is not None else None,
+                mid_ticket_pause_check=guard.check_mid_ticket if guard is not None else None,
+                commitments_path=commitments_path,
+                tickets_dir=tickets_dir,
+                dry_run=dry_run,
+            )
+        finally:
+            if hooks is not None:
+                hooks.run_stop()
     finally:
-        if hooks is not None:
-            hooks.run_stop()
+        release_gpu_lock(lock_fh)
 
     metrics = _summarize_pilot_attempts(pilot_dir)
     unfit = summary.status == "server_fault" or bool(metrics["fit_failures"])
@@ -409,6 +451,7 @@ def run_dryrun_pilot_suite(
     tickets_dir: Path,
     commitments_path: Path,
     simulate_unfit_reasons: dict[str, str] | None = None,
+    gpu_lock_path: Path | None = None,
 ) -> dict[str, Any]:
     """Run the 10-longest-dev-tickets × 3-models pilot as a dry run against loopback (no GPU)."""
     verified = verify_commitments(commitments_path, tickets_dir)
@@ -503,6 +546,7 @@ def run_dryrun_pilot_suite(
                 commitments_path=commitments_path,
                 dry_run=True,
                 guard=guard,
+                gpu_lock_path=gpu_lock_path,
             )
             model_receipts.append(rec)
     finally:
