@@ -52,6 +52,7 @@ from shadow_replay.verify_plugin import (
     parse_sse_wire_bytes,
     reject_bundle_oracle,
     reject_bundle_private,
+    reject_sse_private,
 )
 
 DEFAULT_PLACEHOLDER_COMMIT = "0" * 40
@@ -122,7 +123,9 @@ class _BundleBuilder:
             body = canonical_bytes(parsed)
             refs = sorted(fk_references(parsed))
         else:
-            if mime.startswith("text/"):
+            if mime == "text/event-stream":
+                reject_sse_private(raw_bytes)
+            elif mime.startswith("text/"):
                 reject_bundle_private(raw_bytes.decode("utf-8", errors="strict"))
             body = raw_bytes
             refs = []

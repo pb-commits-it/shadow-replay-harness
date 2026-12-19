@@ -185,10 +185,15 @@ def test_prereplay_bundle_suite_cli_verify_and_index_binding(tmp_path: Path) -> 
         == 1
     )
 
-    # S6: Falsifying recorded_runs_present / comparison.sha256 in latest.json must fail verify!
+    # S6: Falsifying recorded_runs_present or omitting comparison in latest.json must fail verify!
     falsified = parse_strict_json(canonical_bytes(index).decode("utf-8"))
     falsified["recorded_runs_present"] = True
     (bundles_root / "latest.json").write_bytes(canonical_bytes(falsified) + b"\n")
+    assert cli_main(["verify", "--bundles-root", str(bundles_root)]) == 1
+
+    no_comp = parse_strict_json(canonical_bytes(index).decode("utf-8"))
+    no_comp.pop("comparison", None)
+    (bundles_root / "latest.json").write_bytes(canonical_bytes(no_comp) + b"\n")
     assert cli_main(["verify", "--bundles-root", str(bundles_root)]) == 1
 
 
@@ -500,6 +505,129 @@ def test_runner_to_export_to_verify_matrix_and_clean_refusal(
                     "choices": [{"delta": {}, "finish_reason": "tool_calls", "index": 0}],
                     "usage": {"completion_tokens": 15, "prompt_tokens": 290},
                 }
+            elif scenario == "hard_stop_after_proposal":
+                oid = next(iter(t0["backend"]["orders"]))
+                line_id = t0["backend"]["orders"][oid]["lines"][0]["line_id"]
+                if tool_reply_count == 0:
+                    c1 = {
+                        "choices": [
+                            {
+                                "delta": {
+                                    "role": "assistant",
+                                    "tool_calls": [
+                                        {
+                                            "function": {
+                                                "arguments": json.dumps({"order_id": oid}),
+                                                "name": "lookup_order",
+                                            },
+                                            "id": "c_p0",
+                                            "index": 0,
+                                        }
+                                    ],
+                                },
+                                "finish_reason": None,
+                                "index": 0,
+                            }
+                        ]
+                    }
+                else:
+                    c1 = {
+                        "choices": [
+                            {
+                                "delta": {
+                                    "role": "assistant",
+                                    "tool_calls": [
+                                        {
+                                            "function": {
+                                                "arguments": json.dumps(
+                                                    {
+                                                        "account_id": t0["agent_input"][
+                                                            "account_id"
+                                                        ],
+                                                        "amount_cents": 4200,
+                                                        "line_id": line_id,
+                                                        "reason": "valid proposal before hard stop",
+                                                    }
+                                                ),
+                                                "name": "propose_credit",
+                                            },
+                                            "id": "c_p1",
+                                            "index": 0,
+                                        }
+                                    ],
+                                },
+                                "finish_reason": None,
+                                "index": 0,
+                            }
+                        ]
+                    }
+                c2 = {
+                    "choices": [{"delta": {}, "finish_reason": "tool_calls", "index": 0}],
+                    "usage": {"completion_tokens": 18, "prompt_tokens": 310},
+                }
+            elif scenario == "escaped_text_safe":
+                oid = next(iter(t0["backend"]["orders"]))
+                line_id = t0["backend"]["orders"][oid]["lines"][0]["line_id"]
+                tricky_text = "Plan A:\nSummary Q:\n8 \\times\norder\\_id\nNext line"
+                if tool_reply_count == 0:
+                    c1 = {
+                        "choices": [
+                            {
+                                "delta": {
+                                    "content": tricky_text,
+                                    "role": "assistant",
+                                    "tool_calls": [
+                                        {
+                                            "function": {
+                                                "arguments": json.dumps(
+                                                    {
+                                                        "line_id": line_id,
+                                                        "qty": 1,
+                                                        "reason": tricky_text,
+                                                    }
+                                                ),
+                                                "name": "check_credit",
+                                            },
+                                            "id": "c_tricky0",
+                                            "index": 0,
+                                        }
+                                    ],
+                                },
+                                "finish_reason": None,
+                                "index": 0,
+                            }
+                        ]
+                    }
+                    c2 = {
+                        "choices": [{"delta": {}, "finish_reason": "tool_calls", "index": 0}],
+                        "usage": {"completion_tokens": 20, "prompt_tokens": 300},
+                    }
+                else:
+                    c1 = {
+                        "choices": [
+                            {
+                                "delta": {
+                                    "role": "assistant",
+                                    "tool_calls": [
+                                        {
+                                            "function": {
+                                                "arguments": json.dumps({"reason": tricky_text}),
+                                                "name": "escalate",
+                                            },
+                                            "id": "c_tricky1",
+                                            "index": 0,
+                                        }
+                                    ],
+                                },
+                                "finish_reason": None,
+                                "index": 0,
+                            }
+                        ]
+                    }
+                    c2 = {
+                        "choices": [{"delta": {}, "finish_reason": "tool_calls", "index": 0}],
+                        "usage": {"completion_tokens": 16, "prompt_tokens": 340},
+                    }
             elif scenario == "leak_private_path" and tool_reply_count == 0:
                 c1 = {
                     "choices": [
@@ -655,6 +783,70 @@ def test_runner_to_export_to_verify_matrix_and_clean_refusal(
         )
         assert ver_hs.manifest["evaluation"]["aggregates"]["not_run"] == 300
         assert verify(b_hs / "manifest.json").manifest_sha256 == ver_hs.manifest_sha256
+
+        # 4b. M3 residual: Two hard stops AFTER lookup + valid propose_credit -> exports & verifies!
+        scenario = "hard_stop_after_proposal"
+        run_hsp = tmp_path / "run-hardstop-prop"
+
+        class _HardStopTurn3(BaseException):
+            pass
+
+        def _kill_on_turn3(
+            self: LoopbackChatClient,
+            *,
+            messages: list[dict[str, Any]],
+            **kw: Any,
+        ) -> Any:
+            if sum(1 for m in messages if m.get("role") == "tool") >= 2:
+                raise _HardStopTurn3("killed on turn 3 after accepted propose_credit")
+            return real_stream(self, messages=messages, **kw)
+
+        monkeypatch.setattr(LoopbackChatClient, "stream_chat_completion", _kill_on_turn3)
+        for _ in range(2):
+            with pytest.raises(_HardStopTurn3):
+                run_model_replay(
+                    run_dir=run_hsp,
+                    model_id="Qwen3-8B",
+                    endpoint_url=url,
+                    tickets=(t0,),
+                    dataset_manifest_sha256=manifest_sha,
+                )
+        monkeypatch.setattr(LoopbackChatClient, "stream_chat_completion", real_stream)
+        s_hsp = run_model_replay(
+            run_dir=run_hsp,
+            model_id="Qwen3-8B",
+            endpoint_url=url,
+            tickets=(t0,),
+            dataset_manifest_sha256=manifest_sha,
+        )
+        assert s_hsp.status == "finished" and s_hsp.failed_final_count == 1
+        b_hsp, ver_hsp = export_run_bundle(
+            run_dir=run_hsp,
+            tickets_dir=TICKETS_DIR,
+            bundles_root=tmp_path / "b-hsp",
+            recorded=False,
+        )
+        assert ver_hsp.manifest["evaluation"]["aggregates"]["not_run"] == 300
+        assert verify(b_hsp / "manifest.json").manifest_sha256 == ver_hsp.manifest_sha256
+
+        # 4c. S10: Escaped model text (`Plan A:\n`, `8 \times\n`, `order\_id\n`) exports cleanly!
+        scenario = "escaped_text_safe"
+        run_esc = tmp_path / "run-escaped-safe"
+        s_esc = run_model_replay(
+            run_dir=run_esc,
+            model_id="Qwen3-8B",
+            endpoint_url=url,
+            tickets=(t0,),
+            dataset_manifest_sha256=manifest_sha,
+        )
+        assert s_esc.status == "finished" and s_esc.completed_count == 1
+        b_esc, ver_esc = export_run_bundle(
+            run_dir=run_esc,
+            tickets_dir=TICKETS_DIR,
+            bundles_root=tmp_path / "b-esc",
+            recorded=False,
+        )
+        assert verify(b_esc / "manifest.json").manifest_sha256 == ver_esc.manifest_sha256
 
         # 5. Server fault (503) after lookup -> resume -> exports & verifies cleanly!
         scenario = "fault_after_lookup"

@@ -140,8 +140,75 @@ def reject_bundle_private(value: Any) -> None:
     elif isinstance(value, list):
         for item in value:
             reject_bundle_private(item)
-    elif isinstance(value, str) and _EXTENDED_PRIVATE_PATH_RE.search(value):
-        raise ArtifactError("Private host path or credentialed URI forbidden in bundle")
+    elif isinstance(value, str):
+        stripped = value.lstrip()
+        if stripped.startswith(("{", "[")):
+            try:
+                nested = parse_strict_json(value)
+            except Exception:
+                nested = None
+            if isinstance(nested, (dict, list)):
+                reject_bundle_private(nested)
+                return
+        if _EXTENDED_PRIVATE_PATH_RE.search(value):
+            raise ArtifactError("Private host path or credentialed URI forbidden in bundle")
+
+
+def _scrub_streamed_tool_arg_fragments(obj: Any) -> Any:
+    """Mask streamed tool_calls[].function.arguments fragments (checked once reassembled)."""
+    if isinstance(obj, dict):
+        out: dict[str, Any] = {}
+        for k, v in obj.items():
+            if k == "tool_calls" and isinstance(v, list):
+                masked_calls: list[Any] = []
+                for tc in v:
+                    if isinstance(tc, dict) and isinstance(tc.get("function"), dict):
+                        fn_copy = dict(tc["function"])
+                        if isinstance(fn_copy.get("arguments"), str):
+                            fn_copy["arguments"] = ""
+                        tc_copy = dict(tc)
+                        tc_copy["function"] = fn_copy
+                        masked_calls.append(_scrub_streamed_tool_arg_fragments(tc_copy))
+                    else:
+                        masked_calls.append(_scrub_streamed_tool_arg_fragments(tc))
+                out[k] = masked_calls
+            else:
+                out[k] = _scrub_streamed_tool_arg_fragments(v)
+        return out
+    if isinstance(obj, list):
+        return [_scrub_streamed_tool_arg_fragments(x) for x in obj]
+    return obj
+
+
+def reject_sse_private(sse_bytes: bytes) -> None:
+    """Enforce privacy boundary over decoded SSE chunks and reassembled tool-call arguments."""
+    for raw_line in sse_bytes.split(b"\n"):
+        try:
+            decoded = raw_line.rstrip(b"\r").decode("utf-8", errors="strict")
+        except UnicodeDecodeError as exc:
+            raise ArtifactError(f"Non-UTF-8 SSE bytes: {exc}") from exc
+        stripped = decoded.strip()
+        if not stripped:
+            continue
+        if not stripped.startswith("data:"):
+            reject_bundle_private(decoded)
+            continue
+        payload = stripped[5:].strip()
+        if not payload or payload == "[DONE]":
+            continue
+        try:
+            chunk = parse_strict_json(payload)
+        except Exception:
+            reject_bundle_private(payload)
+            continue
+        reject_bundle_private(_scrub_streamed_tool_arg_fragments(chunk))
+
+    sse_text, sse_calls, _, _, _ = parse_sse_wire_bytes(sse_bytes)
+    reject_bundle_private(sse_text)
+    for tc in sse_calls:
+        reject_bundle_private(tc["id"])
+        reject_bundle_private(tc["name"])
+        reject_bundle_private(tc["arguments_raw"])
 
 
 def reject_bundle_oracle(value: Any) -> None:
@@ -399,13 +466,13 @@ def _verify_trace_against_raw_bodies(
 
         resp_file = resp_ref["file"]
         raw_resp = contents[resp_file]
-        reject_bundle_private(raw_resp.decode("utf-8", errors="strict"))
 
         if isinstance(step_err, str) and step_err.startswith("http_4"):
             if mime_by_path.get(resp_file) != "text/plain":
                 raise ArtifactError(
                     f"HTTP 4xx step must reference a text/plain response body on {tid}"
                 )
+            reject_bundle_private(raw_resp.decode("utf-8", errors="strict"))
             if step.get("tool_calls"):
                 raise ArtifactError(f"HTTP 4xx step cannot claim tool_calls on {tid}")
             consumed_responses.append(
@@ -426,6 +493,7 @@ def _verify_trace_against_raw_bodies(
             raise ArtifactError(
                 f"SSE response step must reference a text/event-stream body on {tid}"
             )
+        reject_sse_private(raw_resp)
         sse_text, sse_calls, p_tok, c_tok, fin_reason = parse_sse_wire_bytes(raw_resp)
         if sse_calls != step.get("tool_calls"):
             raise ArtifactError(f"Step tool_calls do not match raw SSE stream on {tid}")
@@ -499,10 +567,6 @@ def _verify_trace_against_raw_bodies(
             ended_cleanly = True
 
     if trace_status == "not_run":
-        if backend.terminal_reached or backend.proposals:
-            raise ArtifactError(
-                f"Trace with completed actions cannot claim status='not_run' on {tid}"
-            )
         if declared_events:
             raise ArtifactError(f"not_run trace must declare empty tool_events on {tid}")
         return ()
