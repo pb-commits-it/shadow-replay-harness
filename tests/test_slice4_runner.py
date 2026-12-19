@@ -502,6 +502,10 @@ def test_two_hard_stops_record_not_run_attempt_with_reason_and_cli_exit_codes(
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
+        monkeypatch.setattr(
+            "shadow_replay.runner.guard.read_linux_mem_available_bytes",
+            lambda: 24 * 1024**3,
+        )
         url = f"http://127.0.0.1:{server.server_address[1]}"
         # 3rd start closes 2nd hard stop on D-0001 as status="not_run" and completes D-0002!
         rc = cli_main(

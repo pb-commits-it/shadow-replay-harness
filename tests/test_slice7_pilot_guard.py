@@ -529,7 +529,9 @@ def test_preregistration_weights_policy_and_ticket_binding_on_held_out(tmp_path:
     )
 
 
-def test_dryrun_pilot_honest_incomplete_on_pause_and_pinned_gpu_pilot(tmp_path: Path) -> None:
+def test_dryrun_pilot_honest_incomplete_on_pause_and_pinned_gpu_pilot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """M1 + M3 + S5: Dry-run suite, incomplete receipt on pause, and pinned weights on pilot."""
     selected = select_longest_development_tickets(TICKETS_DIR, count=10)
     assert len(selected) == 10
@@ -537,6 +539,12 @@ def test_dryrun_pilot_honest_incomplete_on_pause_and_pinned_gpu_pilot(tmp_path: 
 
     unpinned_path = tmp_path / "commitments" / "unpinned.json"
     write_commitments(unpinned_path, TICKETS_DIR)
+
+    # Simulate a < 20 GiB Linux CI runner so dry-run proves it never enforces GPU RAM floor
+    monkeypatch.setattr(
+        "shadow_replay.runner.guard.read_linux_mem_available_bytes",
+        lambda: 8 * 1024**3,
+    )
 
     # 1. Clean 3-model dry-run pilot via CLI (zero GPU, unpinned allowed only in dry-run)
     clean_pilot_dir = tmp_path / "pilot-clean"
@@ -625,6 +633,10 @@ def test_dryrun_pilot_honest_incomplete_on_pause_and_pinned_gpu_pilot(tmp_path: 
         assert ok and detail == "healthy:200"
 
         live_pilot_dir = tmp_path / "pilot-live-cli"
+        monkeypatch.setattr(
+            "shadow_replay.runner.guard.read_linux_mem_available_bytes",
+            lambda: MIN_MEM_AVAILABLE_BYTES + 4 * 1024**3,
+        )
         rc = cli_main(
             [
                 "pilot",
