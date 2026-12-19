@@ -93,7 +93,7 @@ class HostSafetyGuard:
     """Ticket-boundary and mid-run safety check evaluated before each ticket/request."""
 
     now_fn: Callable[[], dt.datetime] = lambda: dt.datetime.now(tz=BACKUP_TZ)
-    mem_available_fn: Callable[[], int | None] = read_linux_mem_available_bytes
+    mem_available_fn: Callable[[], int | None] = lambda: read_linux_mem_available_bytes()
     min_mem_bytes: int = MIN_MEM_AVAILABLE_BYTES
     handback_signal_path: Path | None = None
     enforce_backup_window: bool = True
