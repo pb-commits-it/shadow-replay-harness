@@ -434,6 +434,35 @@ def test_preregistration_weights_policy_and_ticket_binding_on_held_out(tmp_path:
             tickets_dir=TICKETS_DIR,
         )
 
+    # S4 Probe P8: mutated threshold_cents while keeping genuine canonical_sha256 -> REFUSED!
+    forged_pol = SupportPolicyV1(
+        policy_id=base_pol.policy_id,
+        version=base_pol.version,
+        client=base_pol.client,
+        fictional_client=base_pol.fictional_client,
+        synthetic=base_pol.synthetic,
+        currency=base_pol.currency,
+        threshold_cents=100000,
+        threshold_inclusive=base_pol.threshold_inclusive,
+        threshold_display=base_pol.threshold_display,
+        return_window_days=base_pol.return_window_days,
+        operations=base_pol.operations,
+        approval_rule=base_pol.approval_rule,
+        canonical_sha256=base_pol.canonical_sha256,
+    )
+    with pytest.raises(ArtifactError, match="policy SHA-256"):
+        run_model_replay(
+            run_dir=tmp_path / "refused-forged-policy",
+            model_id="Qwen3-8B",
+            endpoint_url="http://127.0.0.1:9999",
+            tickets=held_tickets[:1],
+            dataset_manifest_sha256=manifest_sha,
+            policy=forged_pol,
+            weights_sha256="cd" * 32,
+            commitments_path=pinned_file,
+            tickets_dir=TICKETS_DIR,
+        )
+
     # S4 Probe P9: tampered held-out ticket message -> REFUSED!
     tampered_t0 = copy.deepcopy(held_tickets[0])
     tampered_t0["agent_input"]["message"] = "Edited message after freeze"
@@ -628,3 +657,94 @@ def test_dryrun_pilot_honest_incomplete_on_pause_and_pinned_gpu_pilot(tmp_path: 
     finally:
         server.shutdown()
         server.server_close()
+
+    # 6. R2-M1: All-400 non-fit and all-404 responses MUST NOT report fit_status == "fits"!
+    http_err_code = 400
+    http_err_body = b'{"error":{"type":"invalid_request_error","message":"bad template"}}'
+
+    class _Http4xxPilotHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"status":"ok"}')
+
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length", "0"))
+            _ = self.rfile.read(length)
+            self.send_response(http_err_code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(http_err_body)))
+            self.end_headers()
+            self.wfile.write(http_err_body)
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    err_server = ThreadingHTTPServer(("127.0.0.1", 0), _Http4xxPilotHandler)
+    err_thread = threading.Thread(target=err_server.serve_forever, daemon=True)
+    err_thread.start()
+    try:
+        err_url = f"http://127.0.0.1:{err_server.server_address[1]}"
+        safe_g = HostSafetyGuard(
+            now_fn=lambda: dt.datetime(2026, 12, 18, 13, 0, tzinfo=BACKUP_TZ),
+            mem_available_fn=lambda: MIN_MEM_AVAILABLE_BYTES + 4 * 1024**3,
+        )
+
+        # (a) All-400 non-fit error -> fit_status="error", max_ticket_seconds=None
+        http_err_code = 400
+        http_err_body = b'{"error":{"type":"invalid_request_error","message":"bad template"}}'
+        rec_400 = run_development_pilot(
+            pilot_dir=tmp_path / "pilot-all-400",
+            tickets_dir=TICKETS_DIR,
+            model_id="Qwen3-8B",
+            endpoint_url=err_url,
+            commitments_path=pinned_path,
+            weights_sha256=gguf_sha,
+            guard=safe_g,
+        )
+        assert rec_400["fit_status"] == "error"
+        assert rec_400["status"] == "error"
+        assert rec_400["finished"] is False
+        assert rec_400["max_ticket_seconds"] is None
+        assert rec_400["not_run_reason"] == "http_400"
+
+        # (b) All-404 wrong endpoint -> fit_status="error", max_ticket_seconds=None
+        http_err_code = 404
+        http_err_body = b"Not Found"
+        rec_404 = run_development_pilot(
+            pilot_dir=tmp_path / "pilot-all-404",
+            tickets_dir=TICKETS_DIR,
+            model_id="Qwen3-8B",
+            endpoint_url=err_url,
+            commitments_path=pinned_path,
+            weights_sha256=gguf_sha,
+            guard=safe_g,
+        )
+        assert rec_404["fit_status"] == "error"
+        assert rec_404["status"] == "error"
+        assert rec_404["finished"] is False
+        assert rec_404["max_ticket_seconds"] is None
+        assert rec_404["not_run_reason"] == "http_404"
+
+        # (c) llama-server context overflow 400 -> fit_status="not_run" with type+message (N-a)
+        http_err_code = 400
+        http_err_body = (
+            b'{"error":{"code":400,"type":"exceed_context_size_error",'
+            b'"message":"request exceeds context window"}}'
+        )
+        rec_ctx = run_development_pilot(
+            pilot_dir=tmp_path / "pilot-ctx-400",
+            tickets_dir=TICKETS_DIR,
+            model_id="Qwen3-8B",
+            endpoint_url=err_url,
+            commitments_path=pinned_path,
+            weights_sha256=gguf_sha,
+            guard=safe_g,
+        )
+        assert rec_ctx["fit_status"] == "not_run"
+        assert rec_ctx["status"] == "not_run"
+        assert rec_ctx["max_ticket_seconds"] is None
+        assert "exceed_context_size_error" in str(rec_ctx["not_run_reason"])
+    finally:
+        err_server.shutdown()
+        err_server.server_close()

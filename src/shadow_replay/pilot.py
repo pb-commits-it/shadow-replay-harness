@@ -68,12 +68,19 @@ def _classify_request_fit_failure(store: RunRecordStore, req_doc: dict[str, Any]
     if isinstance(parsed, dict):
         err_obj = parsed.get("error")
         if isinstance(err_obj, dict):
-            code = str(err_obj.get("code") or err_obj.get("type") or "").lower()
+            raw_type = err_obj.get("type")
+            raw_code = err_obj.get("code")
+            label = (
+                str(raw_type)
+                if isinstance(raw_type, str) and raw_type
+                else (str(raw_code) if raw_code is not None else "")
+            ).lower()
             msg = str(err_obj.get("message") or "")
-            if code in _FIT_ERROR_CODES or any(
+            if label in _FIT_ERROR_CODES or any(
                 kw in msg.lower() for kw in ("context length", "context size", "kv cache", "memory")
             ):
-                return f"http_400:{code or msg[:160]}"
+                suffix = f"{label}:{msg[:120]}" if (label and msg) else (label or msg[:160])
+                return f"http_400:{suffix}"
         elif isinstance(err_obj, str) and (
             err_obj.lower() in _FIT_ERROR_CODES
             or any(
@@ -99,6 +106,7 @@ def _summarize_pilot_attempts(pilot_dir: Path) -> dict[str, Any]:
     total_completion_tokens = 0
     total_decode_ns = 0
     fit_failures: list[str] = []
+    http_or_transport_errors: list[str] = []
 
     final_attempt_shas = list(state.completed_tickets.values()) + list(
         state.not_run_tickets.values()
@@ -111,11 +119,23 @@ def _summarize_pilot_attempts(pilot_dir: Path) -> dict[str, Any]:
         req_shas = [str(s) for s in att.get("request_sha256s", [])]
         max_steps = max(max_steps, len(req_shas))
         consumed_req_shas.extend(req_shas)
+        if not req_shas:
+            http_or_transport_errors.append("no_requests_executed")
+        att_reason = att.get("failure_reason")
         for r_sha in req_shas:
             req_doc = store.read_chat_request(r_sha)
             fit_err = _classify_request_fit_failure(store, req_doc)
             if fit_err is not None:
                 fit_failures.append(fit_err)
+            elif req_doc.get("http_status") != 200:
+                http_or_transport_errors.append(f"http_{req_doc.get('http_status')}")
+        if (
+            isinstance(att_reason, str)
+            and att_reason.startswith("http_")
+            and not fit_failures
+            and not http_or_transport_errors
+        ):
+            http_or_transport_errors.append(att_reason)
 
     # If the run halted before finishing (e.g. HTTP 507 server_fault), inspect only the
     # last interrupted entry so superseded transient faults never poison completed runs (S5).
@@ -147,6 +167,7 @@ def _summarize_pilot_attempts(pilot_dir: Path) -> dict[str, Any]:
     )
     return {
         "fit_failures": fit_failures,
+        "http_or_transport_errors": http_or_transport_errors,
         "max_steps_observed": max_steps,
         "max_ticket_seconds": max(ticket_durations_s) if ticket_durations_s else None,
         "median_ticket_seconds": (
@@ -288,8 +309,10 @@ def run_development_pilot(
                 )
                 return not_run_receipt
 
-        effective_weights_sha = weights_sha256 or (
-            str(committed_w_sha) if committed_w_sha is not None else None
+        effective_weights_sha = (
+            weights_sha256
+            if dry_run
+            else (weights_sha256 or (str(committed_w_sha) if committed_w_sha is not None else None))
         )
         summary = run_model_replay(
             run_dir=pilot_dir,
@@ -311,8 +334,10 @@ def run_development_pilot(
 
     metrics = _summarize_pilot_attempts(pilot_dir)
     unfit = summary.status == "server_fault" or bool(metrics["fit_failures"])
+    has_http_errors = bool(metrics["http_or_transport_errors"])
     all_completed = (
         not unfit
+        and not has_http_errors
         and summary.status == "finished"
         and summary.completed_count == len(selected)
         and summary.failed_final_count == 0
@@ -326,6 +351,13 @@ def run_development_pilot(
             if metrics["fit_failures"]
             else (summary.paused_reason or "server_fault_during_pilot")
         )
+        max_sec = None
+        med_sec = None
+        tps_val = None
+    elif has_http_errors:
+        fit_status = "error"
+        final_status = "error"
+        not_run_reason = str(metrics["http_or_transport_errors"][0])
         max_sec = None
         med_sec = None
         tps_val = None

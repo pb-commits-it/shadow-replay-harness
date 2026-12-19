@@ -351,7 +351,7 @@ def _cmd_pilot(args: argparse.Namespace) -> int:
     print(json.dumps(receipt, sort_keys=True))
     if receipt["status"] == "paused":
         return 2
-    if receipt["status"] == "not_run":
+    if receipt["status"] in ("not_run", "error"):
         return 3
     return 0
 

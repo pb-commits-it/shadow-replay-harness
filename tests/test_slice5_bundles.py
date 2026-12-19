@@ -832,6 +832,9 @@ def test_runner_to_export_to_verify_matrix_and_clean_refusal(
                     endpoint_url=url,
                     tickets=(t0,),
                     dataset_manifest_sha256=manifest_sha,
+                    weights_sha256="ab" * 32,
+                    commitments_path=pinned_commitments,
+                    tickets_dir=TICKETS_DIR,
                 )
         monkeypatch.setattr(LoopbackChatClient, "stream_chat_completion", real_stream)
         s_hsp = run_model_replay(
@@ -840,6 +843,9 @@ def test_runner_to_export_to_verify_matrix_and_clean_refusal(
             endpoint_url=url,
             tickets=(t0,),
             dataset_manifest_sha256=manifest_sha,
+            weights_sha256="ab" * 32,
+            commitments_path=pinned_commitments,
+            tickets_dir=TICKETS_DIR,
         )
         assert s_hsp.status == "finished" and s_hsp.failed_final_count == 1
         b_hsp, ver_hsp = export_run_bundle(
@@ -860,6 +866,9 @@ def test_runner_to_export_to_verify_matrix_and_clean_refusal(
             endpoint_url=url,
             tickets=(t0,),
             dataset_manifest_sha256=manifest_sha,
+            weights_sha256="ab" * 32,
+            commitments_path=pinned_commitments,
+            tickets_dir=TICKETS_DIR,
         )
         assert s_esc.status == "finished" and s_esc.completed_count == 1
         b_esc, ver_esc = export_run_bundle(

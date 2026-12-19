@@ -371,7 +371,11 @@ def run_model_replay(
             tickets_dir,
             require_pinned_model=model_id if touches_held_out else None,
         )
-        if active_policy.canonical_sha256 != verified_commitments["policy"]["sha256"]:
+        recomputed_policy_sha = sha256_hex(canonical_bytes(active_policy.to_dict()))
+        if (
+            active_policy.canonical_sha256 != verified_commitments["policy"]["sha256"]
+            or recomputed_policy_sha != verified_commitments["policy"]["sha256"]
+        ):
             raise ArtifactError("Active policy SHA-256 disagrees with pre-registered commitments")
         if verified_commitments["dataset"]["manifest_sha256"] != dataset_manifest_sha256:
             raise ArtifactError("dataset_manifest_sha256 does not match pre-registered commitments")
