@@ -1,4 +1,4 @@
-"""Command-line interface for shadow-replay-harness (Slices 2-3)."""
+"""Command-line interface for shadow-replay-harness (Slices 2-4)."""
 
 from __future__ import annotations
 
@@ -8,9 +8,10 @@ import sys
 from pathlib import Path
 
 from shadow_replay.agent.policy import load_support_policy
-from shadow_replay.canonical import ArtifactError, canonical_bytes
+from shadow_replay.canonical import ArtifactError, canonical_bytes, sha256_hex
 from shadow_replay.controls import run_and_verify_controls
 from shadow_replay.labeller import label_ticket_record
+from shadow_replay.runner.run import run_model_replay
 from shadow_replay.tickets.generator import (
     generate_dataset,
     load_frozen_split,
@@ -77,6 +78,38 @@ def _cmd_controls(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_run(args: argparse.Namespace) -> int:
+    tickets_dir = Path(args.tickets_dir)
+    sp: SplitName = "development" if args.split == "development" else "held-out"
+    tickets, _, _ = load_frozen_split(tickets_dir, sp)
+    manifest_sha = sha256_hex((tickets_dir / "manifest.json").read_bytes())
+    summary = run_model_replay(
+        run_dir=Path(args.run_dir),
+        model_id=args.model,
+        endpoint_url=args.endpoint,
+        tickets=tickets,
+        dataset_manifest_sha256=manifest_sha,
+    )
+    print(
+        json.dumps(
+            {
+                "completed_count": summary.completed_count,
+                "failed_final_count": summary.failed_final_count,
+                "journal_head_sha256": summary.journal_head_sha256,
+                "paused_reason": summary.paused_reason,
+                "status": summary.status,
+                "total_tickets": summary.total_tickets,
+            },
+            sort_keys=True,
+        )
+    )
+    if summary.status == "paused":
+        return 2
+    if summary.status == "server_fault":
+        return 3
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="shadow-replay")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -95,6 +128,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_controls.add_argument("--tickets-dir", default="data/tickets")
     p_controls.add_argument("--check", action="store_true", default=True)
     p_controls.set_defaults(func=_cmd_controls)
+
+    p_run = sub.add_parser("run", help="Execute resumable loopback replay")
+    p_run.add_argument("--run-dir", required=True)
+    p_run.add_argument("--tickets-dir", default="data/tickets")
+    p_run.add_argument("--model", required=True)
+    p_run.add_argument("--endpoint", required=True)
+    p_run.add_argument("--split", choices=("held-out", "development"), default="held-out")
+    p_run.set_defaults(func=_cmd_run)
 
     return parser
 
