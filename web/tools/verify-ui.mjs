@@ -21,6 +21,9 @@ const axeSource = readFileSync(
 const datasetManifest = JSON.parse(
   readFileSync(resolve(rootDir, 'data/tickets/manifest.json'), 'utf8'),
 );
+const bundlesIndex = JSON.parse(
+  readFileSync(resolve(rootDir, 'bundles/latest.json'), 'utf8'),
+);
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -44,6 +47,26 @@ function readGitHeadSha() {
   }
 }
 
+function loadSubjectBundleReports() {
+  const reportsByModel = {};
+  for (const entry of bundlesIndex.subject_models ?? []) {
+    const manifest = JSON.parse(
+      readFileSync(resolve(rootDir, entry.manifest_path), 'utf8'),
+    );
+    const rawIdx = JSON.parse(
+      readFileSync(
+        resolve(rootDir, entry.bundle_dir, manifest.evaluation.raw.file),
+        'utf8',
+      ),
+    );
+    const reportDoc = JSON.parse(
+      readFileSync(resolve(rootDir, entry.bundle_dir, rawIdx.report.file), 'utf8'),
+    );
+    reportsByModel[entry.model_id] = reportDoc;
+  }
+  return reportsByModel;
+}
+
 function assertNoActiveHeadlessBrowserOnSharedMac() {
   if (process.env.CI === 'true') return;
   try {
@@ -56,7 +79,6 @@ function assertNoActiveHeadlessBrowserOnSharedMac() {
       );
     }
   } catch (err) {
-    // pgrep exits 1 when no process matches -> clear to proceed
     if (err && typeof err === 'object' && 'status' in err && err.status === 1) {
       return;
     }
@@ -123,25 +145,49 @@ function startStaticServer(dir) {
   });
 }
 
-function checkHonestyText(pageName, visibleText) {
+function checkHonestyText(
+  pageName,
+  visibleText,
+  { recordedRunsPresent, isExampleTrace = false },
+) {
   const errors = [];
   const lower = visibleText.toLowerCase();
 
   if (/\bverified\b/i.test(lower)) {
-    errors.push(`${pageName}: premature word "verified" found in visible text`);
+    errors.push(`${pageName}: forbidden word "verified" found in visible text`);
   }
   if (/\blive\b/i.test(lower)) {
-    errors.push(`${pageName}: premature word "live" found in visible text`);
+    errors.push(`${pageName}: forbidden word "live" found in visible text`);
   }
-  const strippedMeasured = lower.replaceAll('to be measured', '');
-  if (/\bmeasured\b/i.test(strippedMeasured)) {
-    errors.push(`${pageName}: word "measured" outside "to be measured" found`);
-  }
-  const strippedRecorded = lower.replaceAll('field-kit recorded verify', '');
+
+  const strippedRecorded = lower
+    .replaceAll('field-kit recorded verify', '')
+    .replaceAll('field.recorded-run.v1', '');
   if (/\brecorded\b/i.test(strippedRecorded)) {
     errors.push(
-      `${pageName}: word "recorded" outside "field-kit recorded verify" found`,
+      `${pageName}: word "recorded" outside "field-kit recorded verify" / schema name found`,
     );
+  }
+
+  if (recordedRunsPresent && !isExampleTrace) {
+    if (/to be measured/i.test(lower)) {
+      errors.push(
+        `${pageName}: stale placeholder "to be measured" found when recorded_runs_present is true`,
+      );
+    }
+    if (/not run yet/i.test(lower)) {
+      errors.push(
+        `${pageName}: stale placeholder "not run yet" found when recorded_runs_present is true`,
+      );
+    }
+    if (/\bmeasured\b/i.test(lower)) {
+      errors.push(`${pageName}: unexpected word "measured" found in visible text`);
+    }
+  } else {
+    const strippedMeasured = lower.replaceAll('to be measured', '');
+    if (/\bmeasured\b/i.test(strippedMeasured)) {
+      errors.push(`${pageName}: word "measured" outside "to be measured" found`);
+    }
   }
   return errors;
 }
@@ -151,6 +197,9 @@ async function run() {
     throw new Error('dist/report.html missing; run `npm run build` first.');
   }
   assertNoActiveHeadlessBrowserOnSharedMac();
+
+  const recordedRunsPresent = Boolean(bundlesIndex.recorded_runs_present);
+  const subjectReports = loadSubjectBundleReports();
 
   const cliOutArg = process.argv[2];
   const outDir = cliOutArg
@@ -173,6 +222,7 @@ async function run() {
 
   const summary = {
     headSha,
+    recordedRunsPresent,
     prerenderNoJs: {},
     pages: [],
     interactions: {},
@@ -271,7 +321,9 @@ async function run() {
           ).map((el) => el.textContent?.trim() ?? '');
           const clone = document.body.cloneNode(true);
           clone
-            .querySelectorAll('.ask, .card-ask, blockquote.msg')
+            .querySelectorAll(
+              '.ask, .card-ask, blockquote.msg, pre.code, [data-untrusted-model-text]',
+            )
             .forEach((el) => el.remove());
           return {
             scrollWidth: docEl.scrollWidth,
@@ -288,6 +340,7 @@ async function run() {
         const honestyErrors = checkHonestyText(
           `${pageFile}@${vp.label}`,
           metrics.visibleText,
+          { recordedRunsPresent, isExampleTrace: false },
         );
 
         if (outDir && pageFile !== 'index.html') {
@@ -375,7 +428,30 @@ async function run() {
       );
     }
 
-    // Functional check 2: Tickets hydration of all 300 rows + Category filter + Skip link keyboard focus
+    // Functional check 1b: report.html renders exact resolved_correctly rates from bundle reports
+    if (recordedRunsPresent) {
+      await tab.goto(`${baseUrl}/report.html`, { waitUntil: 'networkidle0' });
+      const renderedRates = {};
+      for (const entry of bundlesIndex.subject_models ?? []) {
+        const modelId = entry.model_id;
+        const rep = subjectReports[modelId];
+        const expectedPct = `${(rep.rates.resolved_correctly.rate * 100).toFixed(1)}%`;
+        const selector = `[data-fact="rate.resolved_correctly.${modelId}"]`;
+        await tab.waitForSelector(selector, { timeout: 5000 });
+        const text = await tab.$eval(selector, (el) =>
+          (el.textContent ?? '').trim(),
+        );
+        renderedRates[modelId] = { expectedPct, text };
+        if (!text.startsWith(expectedPct)) {
+          summary.failures.push(
+            `report.html ${modelId} resolved_correctly mismatch: expected prefix ${expectedPct}, got ${text}`,
+          );
+        }
+      }
+      summary.interactions.reportRates = renderedRates;
+    }
+
+    // Functional check 2: Tickets hydration of all 300 rows + Category filter + Wrong-action filter + Skip link
     await tab.goto(`${baseUrl}/tickets.html`, { waitUntil: 'networkidle0' });
     await tab.waitForSelector('.tt tbody tr');
     await tab.keyboard.press('Tab');
@@ -388,10 +464,47 @@ async function run() {
     );
     await tab.click('label[for="cat-line"]');
     const lineRowCount = await tab.$$eval('.tt tbody tr', (els) => els.length);
+
+    let wrongOutcomeRowCount = null;
+    let allWrongRowsLinkTrace = null;
+    if (recordedRunsPresent) {
+      await tab.click('label[for="cat-all"]');
+      await tab.click('label[for="out-wrong_action"]');
+      const defaultModelId = bundlesIndex.subject_models[0].model_id;
+      const expectedWrongCount =
+        subjectReports[defaultModelId].rates.wrong_action.numerator;
+      wrongOutcomeRowCount = await tab.$$eval(
+        '.tt tbody tr',
+        (els) => els.length,
+      );
+      const hrefs = await tab.$$eval('.tt tbody tr a.link-arrow', (els) =>
+        els.map((el) => el.getAttribute('href') ?? ''),
+      );
+      allWrongRowsLinkTrace =
+        hrefs.length === wrongOutcomeRowCount &&
+        hrefs.every(
+          (h) =>
+            h.startsWith('trace.html?ticket=T-') &&
+            h.includes(`model=${encodeURIComponent(defaultModelId)}`),
+        );
+      if (wrongOutcomeRowCount !== expectedWrongCount) {
+        summary.failures.push(
+          `tickets.html Wrong action filter expected ${expectedWrongCount} rows, got ${wrongOutcomeRowCount}`,
+        );
+      }
+      if (!allWrongRowsLinkTrace) {
+        summary.failures.push(
+          `tickets.html Wrong action rows missing per-model trace.html?ticket=...&model=... links`,
+        );
+      }
+    }
+
     summary.interactions.ticketsExplorer = {
       firstFocusedHref,
       initialRowCount,
       lineCategoryRowCount: lineRowCount,
+      wrongOutcomeRowCount,
+      allWrongRowsLinkTrace,
     };
     if (firstFocusedHref !== '#main') {
       summary.failures.push(
@@ -409,48 +522,164 @@ async function run() {
       );
     }
 
-    // Functional check 3: Trace query ticket (T-0001) + raw-bodies SHA-256 verification (M2, S4)
+    // Functional check 3: Trace query ticket + per-model switching + raw-bodies SHA-256 verification (M2, S4)
     await tab.emulateMediaFeatures([
       { name: 'prefers-reduced-motion', value: 'reduce' },
     ]);
-    await tab.goto(`${baseUrl}/trace.html?ticket=T-0001`, {
-      waitUntil: 'networkidle0',
-    });
-    await tab.waitForSelector('[data-fact="banner.example"]');
-    const activeSelectorText = await tab.$eval(
-      '[aria-label="Walkthrough ticket selector"] .btn-ink',
-      (el) => (el.textContent ?? '').trim(),
-    );
-    if (activeSelectorText !== 'T-0001') {
-      summary.failures.push(
-        `trace.html?ticket=T-0001 active button mismatch: got ${activeSelectorText}`,
+    if (recordedRunsPresent) {
+      await tab.goto(`${baseUrl}/trace.html?ticket=T-0001&model=Qwen3-14B`, {
+        waitUntil: 'networkidle0',
+      });
+      await tab.waitForSelector('[data-fact="banner.model"]', {
+        timeout: 5000,
+      });
+      const activeModelChip = await tab.$eval(
+        '[data-fact="banner.model"]',
+        (el) => (el.textContent ?? '').trim(),
       );
-    }
-    const reducedTransition = await tab.evaluate(() => {
-      const btn = document.querySelector('.player-btn');
-      return btn ? getComputedStyle(btn).transitionDuration : '';
-    });
-    await tab.click('details.raw summary');
-    await tab.waitForSelector('[data-fact="raw.checked"] .raw-item', {
-      timeout: 10000,
-    });
-    const rawBodiesCheck = await tab.$$eval(
-      '[data-fact="raw.checked"] .raw-item .raw-head',
-      (els) => els.map((el) => el.textContent ?? ''),
-    );
-    const allMatch =
-      rawBodiesCheck.length > 0 &&
-      rawBodiesCheck.every((txt) => txt.includes('SHA-256 matches filename'));
-    summary.interactions.traceViewer = {
-      activeSelectorText,
-      reducedMotionTransitionDuration: reducedTransition,
-      checkedBodyFiles: rawBodiesCheck.length,
-      allDigestsMatch: allMatch,
-    };
-    if (!allMatch) {
-      summary.failures.push(
-        `trace.html raw body SHA-256 verification failed: ${JSON.stringify(rawBodiesCheck)}`,
+      if (activeModelChip !== 'Qwen3-14B') {
+        summary.failures.push(
+          `trace.html?ticket=T-0001&model=Qwen3-14B expected Qwen3-14B chip, got ${activeModelChip}`,
+        );
+      }
+      const activeSelectorText = await tab.$eval(
+        '[aria-label="Walkthrough ticket selector"] .btn-ink',
+        (el) => (el.textContent ?? '').trim(),
       );
+      if (activeSelectorText !== 'T-0001') {
+        summary.failures.push(
+          `trace.html?ticket=T-0001&model=Qwen3-14B active ticket button mismatch: got ${activeSelectorText}`,
+        );
+      }
+      const reducedTransition = await tab.evaluate(() => {
+        const btn = document.querySelector('.player-btn');
+        return btn ? getComputedStyle(btn).transitionDuration : '';
+      });
+      await tab.click('details.raw summary');
+      await tab.waitForSelector('[data-fact="raw.checked"] .raw-item', {
+        timeout: 10000,
+      });
+      const q14BodiesCheck = await tab.$$eval(
+        '[data-fact="raw.checked"] .raw-item .raw-head',
+        (els) => els.map((el) => el.textContent ?? ''),
+      );
+      const hasJsonAndSse =
+        q14BodiesCheck.some((t) => t.includes('.json')) &&
+        q14BodiesCheck.some((t) => t.includes('.sse'));
+      const q14AllMatch =
+        q14BodiesCheck.length > 0 &&
+        hasJsonAndSse &&
+        q14BodiesCheck.every((txt) => txt.includes('SHA-256 matches filename'));
+      if (!q14AllMatch) {
+        summary.failures.push(
+          `trace.html Qwen3-14B raw body SHA-256 verification failed: ${JSON.stringify(q14BodiesCheck)}`,
+        );
+      }
+
+      if (outDir) {
+        await tab.screenshot({
+          path: resolve(outDir, 'trace-qwen3-14b-desktop.png'),
+          fullPage: true,
+        });
+      }
+
+      // Switch interactively to Mistral-Nemo-Instruct-2407 and verify raw bodies re-hash
+      await tab.click('[data-model-switch="Mistral-Nemo-Instruct-2407"]');
+      await tab.waitForFunction(
+        () =>
+          document.querySelector('[data-fact="banner.model"]')?.textContent?.trim() ===
+          'Mistral-Nemo-Instruct-2407',
+        { timeout: 5000 },
+      );
+      await tab.waitForSelector('[data-fact="raw.checked"] .raw-item', {
+        timeout: 10000,
+      });
+      const nemoBodiesCheck = await tab.$$eval(
+        '[data-fact="raw.checked"] .raw-item .raw-head',
+        (els) => els.map((el) => el.textContent ?? ''),
+      );
+      const nemoAllMatch =
+        nemoBodiesCheck.length > 0 &&
+        nemoBodiesCheck.every((txt) => txt.includes('SHA-256 matches filename'));
+      if (!nemoAllMatch) {
+        summary.failures.push(
+          `trace.html Mistral-Nemo-Instruct-2407 raw body SHA-256 verification failed`,
+        );
+      }
+
+      // Also verify ?model=walkthrough renders Example banner cleanly
+      await tab.goto(`${baseUrl}/trace.html?ticket=T-0001&model=walkthrough`, {
+        waitUntil: 'networkidle0',
+      });
+      await tab.waitForSelector('[data-fact="banner.example"]', {
+        timeout: 5000,
+      });
+      await tab.click('details.raw summary');
+      await tab.waitForSelector('[data-fact="raw.checked"] .raw-item', {
+        timeout: 10000,
+      });
+      const wtBodiesCheck = await tab.$$eval(
+        '[data-fact="raw.checked"] .raw-item .raw-head',
+        (els) => els.map((el) => el.textContent ?? ''),
+      );
+      const wtAllMatch =
+        wtBodiesCheck.length > 0 &&
+        wtBodiesCheck.every((txt) => txt.includes('SHA-256 matches filename'));
+      if (!wtAllMatch) {
+        summary.failures.push(
+          `trace.html walkthrough raw body SHA-256 verification failed`,
+        );
+      }
+
+      summary.interactions.traceViewer = {
+        activeModelChip,
+        activeSelectorText,
+        reducedMotionTransitionDuration: reducedTransition,
+        checkedQwen14bBodyFiles: q14BodiesCheck.length,
+        checkedMistralNemoBodyFiles: nemoBodiesCheck.length,
+        checkedWalkthroughBodyFiles: wtBodiesCheck.length,
+        allDigestsMatch: q14AllMatch && nemoAllMatch && wtAllMatch,
+      };
+    } else {
+      await tab.goto(`${baseUrl}/trace.html?ticket=T-0001`, {
+        waitUntil: 'networkidle0',
+      });
+      await tab.waitForSelector('[data-fact="banner.example"]');
+      const activeSelectorText = await tab.$eval(
+        '[aria-label="Walkthrough ticket selector"] .btn-ink',
+        (el) => (el.textContent ?? '').trim(),
+      );
+      if (activeSelectorText !== 'T-0001') {
+        summary.failures.push(
+          `trace.html?ticket=T-0001 active button mismatch: got ${activeSelectorText}`,
+        );
+      }
+      const reducedTransition = await tab.evaluate(() => {
+        const btn = document.querySelector('.player-btn');
+        return btn ? getComputedStyle(btn).transitionDuration : '';
+      });
+      await tab.click('details.raw summary');
+      await tab.waitForSelector('[data-fact="raw.checked"] .raw-item', {
+        timeout: 10000,
+      });
+      const rawBodiesCheck = await tab.$$eval(
+        '[data-fact="raw.checked"] .raw-item .raw-head',
+        (els) => els.map((el) => el.textContent ?? ''),
+      );
+      const allMatch =
+        rawBodiesCheck.length > 0 &&
+        rawBodiesCheck.every((txt) => txt.includes('SHA-256 matches filename'));
+      summary.interactions.traceViewer = {
+        activeSelectorText,
+        reducedMotionTransitionDuration: reducedTransition,
+        checkedBodyFiles: rawBodiesCheck.length,
+        allDigestsMatch: allMatch,
+      };
+      if (!allMatch) {
+        summary.failures.push(
+          `trace.html raw body SHA-256 verification failed: ${JSON.stringify(rawBodiesCheck)}`,
+        );
+      }
     }
 
     await tab.close();

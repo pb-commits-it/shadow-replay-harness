@@ -3,12 +3,14 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { resolveTraceTarget } from '../src/assemble-dataset.ts';
 import {
   extractExpectedDigest,
   formatMoney,
   formatPercent,
   formatSignedPoints,
   outcomeCellClass,
+  outcomeLabel,
   sha256Hex,
   shortDigest,
   verifyRawBodyBytes,
@@ -19,6 +21,7 @@ import {
   renderNode,
   renderScreens,
 } from '../src/prerender-entry.tsx';
+import type { ViewerDataset } from '../src/types.ts';
 
 const rootDir = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -70,6 +73,8 @@ function stripHtmlTags(html: string): string {
     .replace(/<blockquote class="msg">[\s\S]*?<\/blockquote>/g, ' ')
     .replace(/<td class="ask">[\s\S]*?<\/td>/g, ' ')
     .replace(/<p class="card-ask">[\s\S]*?<\/p>/g, ' ')
+    .replace(/<pre class="code[^"]*">[\s\S]*?<\/pre>/g, ' ')
+    .replace(/<dd data-untrusted-model-text="true">[\s\S]*?<\/dd>/g, ' ')
     .replace(/<[^>]+>/g, ' ')
     .replace(/&amp;/g, '&')
     .replace(/&ldquo;|&rdquo;|&quot;/g, '"')
@@ -104,11 +109,14 @@ describe('viewer formatters, manifest-backed loader, SSR honesty, and XSS guards
     );
   });
 
-  it('maps ticket score outcomes to wall cell classes', () => {
+  it('maps ticket score outcomes (including "correct") to wall cell classes and labels', () => {
     expect(outcomeCellClass(undefined)).toBe('cell');
+    expect(outcomeLabel('correct')).toBe('Correct');
+    expect(outcomeLabel('resolved_correctly')).toBe('Correct');
     expect(
       outcomeCellClass({
-        outcome: 'resolved_correctly',
+        outcome: 'correct',
+        resolved_correctly: true,
         ended_in_escalate: false,
         escalation_allowed: false,
         wrong_action: false,
@@ -132,7 +140,7 @@ describe('viewer formatters, manifest-backed loader, SSR honesty, and XSS guards
     ).toBe('cell cell-wrong-auto');
   });
 
-  it('verifies bundles end-to-end and rejects tampered index, manifests, or payload files (M1)', async () => {
+  it('verifies recorded bundles end-to-end, resolves all 300x3 traces, and rejects tampering (M1)', async () => {
     const pins = defaultPins();
     const dataset = await fetchAndVerifyViewerDataset({
       fetchFn: makeRepoFetch(),
@@ -140,16 +148,46 @@ describe('viewer formatters, manifest-backed loader, SSR honesty, and XSS guards
       pins,
     });
     expect(dataset.browser_verified).toBe(true);
-    expect(dataset.recorded_runs_present).toBe(false);
+    expect(dataset.recorded_runs_present).toBe(true);
+    expect(dataset.comparison.recorded).toBe(true);
     expect(dataset.tickets.length).toBe(300);
+    expect(Object.keys(dataset.tickets_full_by_id).length).toBe(300);
     expect(dataset.comparison.pairs.length).toBe(3);
     expect(dataset.bootstrap_resamples).toBe(10000);
+
+    for (const run of dataset.model_runs) {
+      expect(run.recorded).toBe(true);
+      expect(run.schema).toBe('field.recorded-run.v1');
+      expect(Object.keys(run.traces_by_ticket).length).toBe(300);
+      expect(Object.keys(run.scores_full_by_ticket).length).toBe(300);
+    }
+
+    // Per-model trace resolution across featured and non-featured tickets + walkthrough fallback
+    for (const modelId of [
+      'Qwen3-8B',
+      'Mistral-Nemo-Instruct-2407',
+      'Qwen3-14B',
+    ]) {
+      const target = resolveTraceTarget(dataset, 'T-0251', modelId);
+      expect(target.ticketId).toBe('T-0251');
+      expect(target.sourceKey).toBe(modelId);
+      expect(target.isExample).toBe(false);
+      expect(target.detail.trace.steps.length).toBeGreaterThan(0);
+    }
+    const wtFeatured = resolveTraceTarget(dataset, 'T-0142', 'walkthrough');
+    expect(wtFeatured.isExample).toBe(true);
+    expect(wtFeatured.sourceKey).toBe('walkthrough');
+
+    // Non-featured ticket with sourceKey='walkthrough' falls back to recorded model trace
+    const wtNonFeatured = resolveTraceTarget(dataset, 'T-0251', 'walkthrough');
+    expect(wtNonFeatured.isExample).toBe(false);
+    expect(wtNonFeatured.sourceKey).toBe('Qwen3-8B');
 
     // 1. Tampered bundles/latest.json rejected against build-pinned SHA-256
     const rawLatest = JSON.parse(
       readFileSync(resolve(rootDir, 'bundles/latest.json'), 'utf8'),
     );
-    rawLatest.recorded_runs_present = true;
+    rawLatest.recorded_runs_present = false;
     await expect(
       fetchAndVerifyViewerDataset({
         fetchFn: makeRepoFetch({
@@ -164,7 +202,7 @@ describe('viewer formatters, manifest-backed loader, SSR honesty, and XSS guards
     await expect(
       fetchAndVerifyViewerDataset({
         fetchFn: makeRepoFetch({
-          'comparisons/latest.json': '{"recorded":true}',
+          'comparisons/latest.json': '{"recorded":false}',
         }),
         subtleImpl: globalThis.crypto.subtle,
         pins,
@@ -176,7 +214,7 @@ describe('viewer formatters, manifest-backed loader, SSR honesty, and XSS guards
     const m0 = JSON.parse(
       readFileSync(resolve(rootDir, subj0.manifest_path), 'utf8'),
     );
-    m0.labels.recorded = true;
+    m0.labels.recorded = false;
     const m0Bytes = new TextEncoder().encode(JSON.stringify(m0));
     const r0 = JSON.parse(
       readFileSync(resolve(rootDir, subj0.release_path), 'utf8'),
@@ -222,37 +260,43 @@ describe('viewer formatters, manifest-backed loader, SSR honesty, and XSS guards
     expect(unverifiedDs.browser_verified).toBe(false);
   });
 
-  it('fails closed in verifyRawBodyBytes when tampered, unlisted, or missing WebCrypto (S4)', async () => {
+  it('fails closed in verifyRawBodyBytes on recorded .json/.sse and walkthrough bodies (S4)', async () => {
     const dataset = await fetchAndVerifyViewerDataset({
       fetchFn: makeRepoFetch(),
       subtleImpl: globalThis.crypto.subtle,
       pins: defaultPins(),
     });
-    const ft = dataset.walkthrough.traces[dataset.walkthrough.default_ticket_id];
-    const reqFile = ft.trace.steps[0].request_body.file;
-    const realBytes = new Uint8Array(
-      readFileSync(
-        resolve(rootDir, dataset.walkthrough.bundle_dir, reqFile),
-      ),
-    );
+    const q14Target = resolveTraceTarget(dataset, 'T-0001', 'Qwen3-14B');
+    const step0 = q14Target.detail.trace.steps[0];
+    const reqFile = step0.request_body.file;
+    const sseFile = step0.response_body?.file;
+    expect(sseFile).toBeTruthy();
 
-    const okRes = await verifyRawBodyBytes({
-      relFile: reqFile,
-      bytes: realBytes,
-      manifestFiles: dataset.walkthrough.manifest_files,
-      subtleImpl: globalThis.crypto.subtle,
-    });
-    expect(okRes.matches).toBe(true);
-    expect(okRes.verifiedBySubtle).toBe(true);
-    expect(okRes.preview).not.toBeNull();
+    for (const relFile of [reqFile, sseFile!]) {
+      const realBytes = new Uint8Array(
+        readFileSync(resolve(rootDir, q14Target.bundleDir, relFile)),
+      );
+      const okRes = await verifyRawBodyBytes({
+        relFile,
+        bytes: realBytes,
+        manifestFiles: q14Target.manifestFiles,
+        subtleImpl: globalThis.crypto.subtle,
+      });
+      expect(okRes.matches).toBe(true);
+      expect(okRes.verifiedBySubtle).toBe(true);
+      expect(okRes.preview).not.toBeNull();
+    }
 
     // Flipped byte -> matches: false AND preview withheld (null)!
-    const corrupted = new Uint8Array(realBytes);
+    const realReqBytes = new Uint8Array(
+      readFileSync(resolve(rootDir, q14Target.bundleDir, reqFile)),
+    );
+    const corrupted = new Uint8Array(realReqBytes);
     corrupted[0] ^= 0xff;
     const badRes = await verifyRawBodyBytes({
       relFile: reqFile,
       bytes: corrupted,
-      manifestFiles: dataset.walkthrough.manifest_files,
+      manifestFiles: q14Target.manifestFiles,
       subtleImpl: globalThis.crypto.subtle,
     });
     expect(badRes.matches).toBe(false);
@@ -261,8 +305,8 @@ describe('viewer formatters, manifest-backed loader, SSR honesty, and XSS guards
     // Missing WebCrypto -> verifiedBySubtle: false AND preview withheld!
     const noSubtleRes = await verifyRawBodyBytes({
       relFile: reqFile,
-      bytes: realBytes,
-      manifestFiles: dataset.walkthrough.manifest_files,
+      bytes: realReqBytes,
+      manifestFiles: q14Target.manifestFiles,
       subtleImpl: undefined,
     });
     expect(noSubtleRes.verifiedBySubtle).toBe(false);
@@ -273,22 +317,22 @@ describe('viewer formatters, manifest-backed loader, SSR honesty, and XSS guards
     await expect(
       verifyRawBodyBytes({
         relFile: `bodies/${'0'.repeat(64)}.json`,
-        bytes: realBytes,
-        manifestFiles: dataset.walkthrough.manifest_files,
+        bytes: realReqBytes,
+        manifestFiles: q14Target.manifestFiles,
         subtleImpl: globalThis.crypto.subtle,
       }),
     ).rejects.toThrow(/not listed in bundle manifest/);
     await expect(
       verifyRawBodyBytes({
         relFile: '../manifest.json',
-        bytes: realBytes,
-        manifestFiles: dataset.walkthrough.manifest_files,
+        bytes: realReqBytes,
+        manifestFiles: q14Target.manifestFiles,
         subtleImpl: globalThis.crypto.subtle,
       }),
     ).rejects.toThrow(/Invalid raw body path/);
   });
 
-  it('prerenders all screens (including index.html & per-ticket traces) with honesty, paired diffs, and $-pattern safety (M2, M3, M5, M6, S8)', async () => {
+  it('prerenders all recorded screens without stale placeholders and preserves $-pattern safety (M2, M3, M5, M6)', async () => {
     const pins = defaultPins();
     const dataset = await fetchAndVerifyViewerDataset({
       fetchFn: makeRepoFetch(),
@@ -317,31 +361,44 @@ describe('viewer formatters, manifest-backed loader, SSR honesty, and XSS guards
       const visible = stripHtmlTags(html).toLowerCase();
       expect(visible).not.toMatch(/\bverified\b/);
       expect(visible).not.toMatch(/\blive\b/);
-      expect(visible.replaceAll('to be measured', '')).not.toMatch(/\bmeasured\b/);
+      expect(visible).not.toContain('to be measured');
+      expect(visible).not.toContain('not run yet');
+      expect(visible).not.toMatch(/\bmeasured\b/);
       expect(
-        visible.replaceAll('field-kit recorded verify', ''),
+        visible
+          .replaceAll('field-kit recorded verify', '')
+          .replaceAll('field.recorded-run.v1', ''),
       ).not.toMatch(/\brecorded\b/);
     }
 
     // M3: index.html matches report.html
     expect(screens['index.html'].markup).toBe(screens['report.html'].markup);
 
-    // M6: report.html renders paired differences and per-model not_run_reason
-    expect(screens['report.html'].markup).toContain('data-fact="comparison.pairs"');
-    expect(screens['report.html'].markup).toContain(
-      'Pre-replay example bundle for Qwen3-8B; not yet executed on one 12 GB RTX 5070.',
-    );
+    // M6: report.html renders all 3 recorded rates, splits, and paired differences
+    const repHtml = screens['report.html'].markup;
+    expect(repHtml).toContain('Replay complete');
+    expect(repHtml).toContain('4-bit Q4_K_M GGUF · all 3 fit');
+    expect(repHtml).toContain('40.0%');
+    expect(repHtml).toContain('34.0%');
+    expect(repHtml).toContain('75.3%');
+    expect(repHtml).toContain('data-fact="comparison.pairs"');
+    expect(repHtml).toContain('-35.3 pp');
+    expect(repHtml).toContain('-41.3 pp');
 
-    // M2 + S8: Each trace-<id>.html highlights its own ticket & marks scripted example turns
+    // tickets.html links all 300 rows to trace.html?ticket=...&model=...
+    const ticketsHtml = screens['tickets.html'].markup;
+    expect(ticketsHtml).toContain('trace.html?ticket=T-0001&amp;model=Qwen3-8B');
+    expect(ticketsHtml).toContain('trace.html?ticket=T-0300&amp;model=Qwen3-8B');
+
+    // M2: Each trace-<id>.html prerenders the default recorded model trace with real timing
     for (const tid of dataset.walkthrough.featured_ticket_ids) {
       const traceHtml = screens[`trace-${tid}.html`].markup;
       expect(screens[`trace-${tid}.html`].prerenderedTicketId).toBe(tid);
-      expect(traceHtml).toContain('Example · not a model run');
-      expect(traceHtml).toContain('Agent turn (scripted)');
-      expect(traceHtml).toContain('not applicable · example');
-      expect(traceHtml).toContain(
-        `href="trace-${tid}.html" class="btn btn-sm btn-ink" aria-current="page">${tid}</a>`,
-      );
+      expect(screens[`trace-${tid}.html`].prerenderedModel).toBe('Qwen3-8B');
+      expect(traceHtml).not.toContain('Example · not a model run');
+      expect(traceHtml).toContain('Model turn');
+      expect(traceHtml).toContain('data-fact="meas.ttft"');
+      expect(traceHtml).toContain('data-fact="meas.active_seconds"');
     }
 
     // M5: injectPrerenderedMarkup preserves literal $`, $', $&, and $$ without template splicing!
@@ -353,11 +410,60 @@ describe('viewer formatters, manifest-backed loader, SSR honesty, and XSS guards
       markup: `<main id="main">${hostileText}</main>`,
       pins,
       prerenderedTicketId: 'T-0142',
+      prerenderedModel: 'Qwen3-8B',
     });
     expect(injected).toContain("Price $500 $$100 $` $' $&amp; end");
     expect(injected.split('<!doctype html>').length - 1).toBe(1);
     expect(injected.split('<script type="module"').length - 1).toBe(1);
     expect(injected).toContain('data-prerendered-ticket="T-0142"');
+    expect(injected).toContain('data-prerendered-model="Qwen3-8B"');
+  });
+
+  it('preserves pre-replay "to be measured" honesty when recorded_runs_present is false', async () => {
+    const dataset = await fetchAndVerifyViewerDataset({
+      fetchFn: makeRepoFetch(),
+      subtleImpl: globalThis.crypto.subtle,
+      pins: defaultPins(),
+    });
+    const preReplayDataset: ViewerDataset = {
+      ...dataset,
+      recorded_runs_present: false,
+      model_runs: dataset.model_runs.map((r) => ({
+        ...r,
+        schema: 'field.example-run.v1',
+        recorded: false,
+        recorded_at: null,
+        not_run_reason: `Pre-replay example bundle for ${r.model_id}; not yet executed on one 12 GB RTX 5070.`,
+        aggregates: { ...r.aggregates, not_run: 300 },
+      })),
+      comparison: {
+        ...dataset.comparison,
+        recorded: false,
+        example: true,
+        pairs: dataset.comparison.pairs.map((p) => ({
+          ...p,
+          comparable: false,
+          metrics: null,
+          reason: 'Awaiting execution on one 12 GB RTX 5070.',
+        })),
+      },
+    };
+
+    const preScreens = renderScreens(preReplayDataset);
+    expect(preScreens['report.html'].markup).toContain('Not run yet');
+    expect(preScreens['report.html'].markup).toContain('to be measured');
+    expect(preScreens['report.html'].markup).toContain(
+      'Pre-replay example bundle for Qwen3-8B; not yet executed on one 12 GB RTX 5070.',
+    );
+    expect(preScreens['trace-T-0142.html'].markup).toContain(
+      'Example · not a model run',
+    );
+    expect(preScreens['trace-T-0142.html'].markup).toContain(
+      'Agent turn (scripted)',
+    );
+    expect(preScreens['trace-T-0142.html'].markup).toContain(
+      'not applicable · example',
+    );
   });
 
   it('forbids dangerouslySetInnerHTML and innerHTML outside chrome.tsx across web/src (M4)', () => {

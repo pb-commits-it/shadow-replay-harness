@@ -1,0 +1,596 @@
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"role":"assistant","content":null}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"Here"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"'s"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" the"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" latest"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" on"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" your"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" order"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" SO"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"-"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"8"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"4"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"5"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"9"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"4"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"9"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":":\n\n"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"-"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" **"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"Ship"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"ment"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" Status"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":":**"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" Split"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" shipment"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"\n"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"-"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" **"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"ETA"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" Note"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":":**"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" Cart"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"on"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" "}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"1"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" of"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" "}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"2"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" delivered"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":";"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" Cart"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"on"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" "}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"2"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" in"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" transit"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"\n"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"-"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" **"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"Prom"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"ised"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" Day"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":":**"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" Tuesday"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"\n"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"-"}}],"created":1797698494,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" **"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"Pl"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"aced"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" Days"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" A"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"go"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":":**"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" "}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"5"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" days"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"\n\n"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"Here"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" are"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" the"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" line"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" items"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":":\n\n"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"1"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"."}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" **"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"Line"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" ID"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":":**"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" SO"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"-"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"8"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"4"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"5"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"9"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"4"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"9"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"-"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"1"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"\n"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"  "}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" -"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" **"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"Part"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" Number"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":":**"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" "}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"3"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"3"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"-"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"6"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"1"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"0"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"4"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"-"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"2"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"\n"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"  "}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" -"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" **"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"Part"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" N"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"oun"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":":**"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" Jaw"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" coupling"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"\n"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"  "}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" -"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" **"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"Description"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":":**"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" L"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"-"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"1"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"1"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"0"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" sinter"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"ed"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" iron"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" jaw"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" coupling"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" hub"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"\n"}}],"created":1797698495,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"  "}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" -"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" **"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"Qty"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" Ordered"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":":**"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" "}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"3"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"\n"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"  "}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" -"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" **"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"Qty"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" Sh"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"ipped"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":":**"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" "}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"3"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"\n"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"  "}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" -"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" **"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"Unit"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" Price"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":":**"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" $"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"1"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"6"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"6"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"."}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"6"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"7"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"\n"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"  "}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" -"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" **"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"Package"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" State"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":":**"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" Se"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"aled"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"\n\n"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"2"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"."}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" **"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"Line"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" ID"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":":**"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" SO"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"-"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"8"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"4"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"5"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"9"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"4"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"9"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"-"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"2"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"\n"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"  "}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" -"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" **"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"Part"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" Number"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":":**"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" "}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"3"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"3"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"-"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"6"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"1"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"0"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"4"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"-"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"2"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"\n"}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"  "}}],"created":1797698496,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" -"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" **"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"Part"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" N"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"oun"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":":**"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" Jaw"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" coupling"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"\n"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"  "}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" -"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" **"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"Description"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":":**"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" L"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"-"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"1"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"1"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"0"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" sinter"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"ed"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" iron"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" jaw"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" coupling"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" hub"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"\n"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"  "}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" -"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" **"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"Qty"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" Ordered"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":":**"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" "}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"1"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"\n"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"  "}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" -"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" **"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"Qty"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" Sh"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"ipped"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":":**"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" "}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"1"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"\n"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"  "}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" -"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" **"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"Unit"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" Price"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":":**"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" $"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"1"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"6"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"6"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"."}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"6"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"7"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"\n"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"  "}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" -"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" **"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"Package"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" State"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":":**"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" Se"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"aled"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"\n\n"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"The"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" first"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" carton"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" has"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" been"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" delivered"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":","}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" and"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" the"}}],"created":1797698497,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" second"}}],"created":1797698498,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" one"}}],"created":1797698498,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" is"}}],"created":1797698498,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" on"}}],"created":1797698498,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" its"}}],"created":1797698498,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":" way"}}],"created":1797698498,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"."}}],"created":1797698498,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[{"finish_reason":"stop","index":0,"delta":{}}],"created":1797698498,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk"}
+
+data: {"choices":[],"created":1797698498,"id":"chatcmpl-KsfEoEmCLwtPHaEW2nROTxcaxHLvvn0U","model":"Mistral-Nemo-Instruct-2407","system_fingerprint":"b1-26394b4","object":"chat.completion.chunk","usage":{"completion_tokens":295,"prompt_tokens":1334,"total_tokens":1629,"prompt_tokens_details":{"cached_tokens":906}},"timings":{"cache_n":906,"prompt_n":428,"prompt_ms":138.1,"prompt_per_token_ms":0.32266355140186914,"prompt_per_second":3099.203475742216,"predicted_n":295,"predicted_ms":3800.917,"predicted_per_token_ms":12.928289115646258,"predicted_per_second":77.34975533535723}}
+
+data: [DONE]
+

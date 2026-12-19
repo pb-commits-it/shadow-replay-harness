@@ -1,5 +1,7 @@
 import { Fragment, type VNode } from 'preact';
+export { resolveTraceTarget } from './assemble-dataset.ts';
 export { fetchAndVerifyViewerDataset } from './load-dataset.ts';
+import { resolveTraceTarget } from './assemble-dataset.ts';
 import { MethodView } from './pages/MethodApp.tsx';
 import { ReportView } from './pages/ReportApp.tsx';
 import { TicketsView } from './pages/TicketsApp.tsx';
@@ -155,6 +157,7 @@ export interface PrerenderedScreen {
   templateFile: string;
   markup: string;
   prerenderedTicketId?: string;
+  prerenderedModel?: string;
 }
 
 export function renderScreens(
@@ -162,7 +165,9 @@ export function renderScreens(
 ): Record<string, PrerenderedScreen> {
   const defaultModel = dataset.models[0]?.id ?? 'Qwen3-8B';
   const defaultTicketId = dataset.walkthrough.default_ticket_id;
-  const isExample = !dataset.walkthrough.recorded;
+  const defaultTraceSource = dataset.recorded_runs_present
+    ? defaultModel
+    : 'walkthrough';
 
   const reportMarkup = renderNode(
     <ReportView dataset={dataset} wallModelId={defaultModel} />,
@@ -180,17 +185,18 @@ export function renderScreens(
   );
   const methodMarkup = renderNode(<MethodView dataset={dataset} />);
 
-  function renderTraceForTicket(tid: string): string {
-    const ft = dataset.walkthrough.traces[tid];
+  function renderTraceForTicket(tid: string, sourceKey: string): string {
+    const resolved = resolveTraceTarget(dataset, tid, sourceKey);
     const stepCount = buildSteps(
-      ft,
+      resolved.detail,
       dataset.policy.threshold_display,
-      isExample,
+      resolved.isExample,
     ).length;
     return renderNode(
       <TraceView
         dataset={dataset}
-        ticketId={tid}
+        ticketId={resolved.ticketId}
+        sourceKey={resolved.sourceKey}
         currentStep={stepCount}
         playing={false}
         checkedBodies={[]}
@@ -215,8 +221,9 @@ export function renderScreens(
     },
     'trace.html': {
       templateFile: 'trace.html',
-      markup: renderTraceForTicket(defaultTicketId),
+      markup: renderTraceForTicket(defaultTicketId, defaultTraceSource),
       prerenderedTicketId: defaultTicketId,
+      prerenderedModel: defaultTraceSource,
     },
     'method.html': {
       templateFile: 'method.html',
@@ -227,8 +234,9 @@ export function renderScreens(
   for (const tid of dataset.walkthrough.featured_ticket_ids) {
     screens[`trace-${tid}.html`] = {
       templateFile: 'trace.html',
-      markup: renderTraceForTicket(tid),
+      markup: renderTraceForTicket(tid, defaultTraceSource),
       prerenderedTicketId: tid,
+      prerenderedModel: defaultTraceSource,
     };
   }
 
@@ -244,8 +252,10 @@ export function injectPrerenderedMarkup(params: {
     datasetManifestSha256: string;
   };
   prerenderedTicketId?: string;
+  prerenderedModel?: string;
 }): string {
-  const { templateHtml, markup, pins, prerenderedTicketId } = params;
+  const { templateHtml, markup, pins, prerenderedTicketId, prerenderedModel } =
+    params;
   if (!templateHtml.includes('<div id="app"></div>')) {
     throw new Error('Expected empty <div id="app"></div> in HTML template');
   }
@@ -259,8 +269,11 @@ export function injectPrerenderedMarkup(params: {
     `<meta name="srh-tickets-manifest-sha256" content="${escapeHtml(pins.datasetManifestSha256)}" />`,
   ].join('\n    ');
 
-  const appAttr = prerenderedTicketId
+  const ticketAttr = prerenderedTicketId
     ? ` data-prerendered-ticket="${escapeHtml(prerenderedTicketId)}"`
+    : '';
+  const modelAttr = prerenderedModel
+    ? ` data-prerendered-model="${escapeHtml(prerenderedModel)}"`
     : '';
 
   // Function replacers prevent $-pattern ($`, $', $&, $$) expansion on untrusted markup!
@@ -270,6 +283,6 @@ export function injectPrerenderedMarkup(params: {
   );
   return withHead.replace(
     '<div id="app"></div>',
-    () => `<div id="app"${appAttr}>${markup}</div>`,
+    () => `<div id="app"${ticketAttr}${modelAttr}>${markup}</div>`,
   );
 }

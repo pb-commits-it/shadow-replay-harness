@@ -17,8 +17,7 @@ import type {
   ComparisonSummary,
   ManifestFileMeta,
   ModelRunSummary,
-  TraceStep,
-  TraceToolEvent,
+  RawTraceItem,
   ViewerDataset,
 } from './types.ts';
 
@@ -297,16 +296,7 @@ export async function fetchAndVerifyViewerDataset(
         walkthroughLoaded.filesByPath,
         wtRawIndex.labels.file,
       ),
-      readManifestListedJson<{
-        items: Array<{
-          ticket_id: string;
-          status: string;
-          final_assistant_text: string;
-          steps: TraceStep[];
-          tool_events: TraceToolEvent[];
-          body_refs: Array<{ file: string }>;
-        }>;
-      }>(
+      readManifestListedJson<{ items: RawTraceItem[] }>(
         bundlesIndex.walkthrough.bundle_dir,
         walkthroughLoaded.filesByPath,
         wtRawIndex.traces.file,
@@ -333,7 +323,12 @@ export async function fetchAndVerifyViewerDataset(
 
   const subjectBundles: VerifiedSubjectBundleInput[] = await Promise.all(
     subjectLoaded.map(async ({ entry, manifest, filesByPath, rawIndex }) => {
-      const [scoresDoc, reportDoc] = await Promise.all([
+      const [tracesDoc, scoresDoc, reportDoc] = await Promise.all([
+        readManifestListedJson<{ items: RawTraceItem[] }>(
+          entry.bundle_dir,
+          filesByPath,
+          rawIndex.traces.file,
+        ),
         readManifestListedJson<{ items: RawScoreItem[] }>(
           entry.bundle_dir,
           filesByPath,
@@ -348,6 +343,7 @@ export async function fetchAndVerifyViewerDataset(
       return {
         entry,
         manifest,
+        tracesItems: tracesDoc.items,
         scoresItems: scoresDoc.items,
         reportDoc,
       };

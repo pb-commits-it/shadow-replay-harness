@@ -27,25 +27,48 @@ function RateComparisonList(props: {
             !run || Number(run.aggregates?.['not_run'] ?? 0) === dataset.set.held_out;
           const isRecorded = Boolean(run && run.recorded);
           const rateObj = run?.report?.rates?.[metricKey];
+          let splitLine: string | null = null;
+          if (isRecorded && !isNotRun && run?.report?.rates) {
+            if (metricKey === 'handed_to_person') {
+              const sp = run.report.rates.handed_to_person?.splits;
+              if (sp) {
+                splitLine = `needed ${sp.label_allowed.numerator} · unnecessary ${sp.label_did_not_allow.numerator}`;
+              }
+            } else if (metricKey === 'wrong_action') {
+              const sp = run.report.rates.wrong_action?.splits;
+              if (sp) {
+                splitLine = `under ${dataset.policy.threshold_display} unattended ${sp.would_post_unattended.numerator} · ${dataset.policy.threshold_display}+ held ${sp.would_wait_for_person.numerator}`;
+              }
+            }
+          }
+
           return (
             <li key={m.id}>
               <span class="cmp-m">
                 <ModelNameLabel name={m.name} index={idx} />
               </span>
-              <span class="cmp-track">
-                {isRecorded && !isNotRun && rateObj ? (
-                  <>
+              {isRecorded && !isNotRun && rateObj ? (
+                <div class="cmp-col">
+                  <span class="cmp-track">
                     <span
                       class="cmp-bar"
                       style={{ width: `${Math.max(rateObj.rate * 100, 1)}%` }}
                     />
+                  </span>
+                  <span
+                    class="cmp-meta"
+                    data-fact={`rate.${metricKey}.${m.id}`}
+                  >
                     <span class="cmp-val">
                       {formatPercent(rateObj.rate)} (
                       {formatPercent(rateObj.ci95.low)}–
                       {formatPercent(rateObj.ci95.high)})
                     </span>
-                  </>
-                ) : (
+                    {splitLine && <span class="cmp-sub">{splitLine}</span>}
+                  </span>
+                </div>
+              ) : (
+                <span class="cmp-track">
                   <span class="cmp-unrun">
                     <PlannedSlot
                       text={isRecorded && isNotRun ? 'Not run' : 'to be measured'}
@@ -56,8 +79,8 @@ function RateComparisonList(props: {
                       </span>
                     )}
                   </span>
-                )}
-              </span>
+                </span>
+              )}
             </li>
           );
         })}
@@ -120,7 +143,7 @@ export function ReportView(props: {
               {recordedAny ? 'Replay complete' : 'Not run yet'}
             </p>
             <a class="btn btn-ink" href={`trace-${exampleId}.html`}>
-              Open example trace{' '}
+              {recordedAny ? 'Open trace ' : 'Open example trace '}
               <span data-fact="example.id">{exampleId}</span>
             </a>
             <a class="btn" href="method.html">
@@ -168,11 +191,17 @@ export function ReportView(props: {
             <div>
               <dt>Weights</dt>
               <dd>
-                One 4-bit scheme for all · VRAM <PlannedSlot />
+                {recordedAny ? (
+                  '4-bit Q4_K_M GGUF · all 3 fit'
+                ) : (
+                  <>
+                    One 4-bit scheme for all · VRAM <PlannedSlot />
+                  </>
+                )}
               </dd>
             </div>
             <div>
-              <dt>Hardware (planned)</dt>
+              <dt>{recordedAny ? 'Hardware' : 'Hardware (planned)'}</dt>
               <dd data-fact="hardware">{dataset.hardware}</dd>
             </div>
             <div class="tb-last">
@@ -287,6 +316,7 @@ export function ReportView(props: {
             {dataset.comparison.pairs.map((pair) => {
               const pairKey = `${pair.model_a}-vs-${pair.model_b}`;
               const m = pair.metrics?.resolved_correctly;
+              const w = pair.metrics?.wrong_action;
               return (
                 <li key={pairKey} class="paired-row">
                   <span class="paired-pair">
@@ -298,6 +328,14 @@ export function ReportView(props: {
                       {formatSignedPoints(m.ci95.low)} to{' '}
                       {formatSignedPoints(m.ci95.high)} ·{' '}
                       {m.excludes_zero ? 'excludes 0' : 'includes 0'})
+                      {w && (
+                        <>
+                          {' · '}Wrong action {formatSignedPoints(w.difference)} (
+                          {formatSignedPoints(w.ci95.low)} to{' '}
+                          {formatSignedPoints(w.ci95.high)} ·{' '}
+                          {w.excludes_zero ? 'excludes 0' : 'includes 0'})
+                        </>
+                      )}
                     </span>
                   ) : (
                     <span class="paired-unrun">
@@ -352,8 +390,10 @@ export function ReportView(props: {
               </div>
             </div>
 
-            <ul class="legend" aria-label="What the squares will show">
-              <li class="legend-cap">Planned key</li>
+            <ul class="legend" aria-label="What the squares show">
+              <li class="legend-cap">
+                {recordedAny ? 'Outcome key' : 'Planned key'}
+              </li>
               <li>
                 <span class="sw sw-correct" />
                 Correct
@@ -410,12 +450,18 @@ export function ReportView(props: {
                           : isEx
                             ? 'cell cell-ex'
                             : 'cell';
+                        const traceHref = selectedRun?.recorded
+                          ? `trace.html?ticket=${t.id}&model=${encodeURIComponent(wallModelId)}`
+                          : `trace-${t.id}.html`;
+                        const traceLabel = selectedRun?.recorded
+                          ? `${t.id}: open ${wallModelId} trace`
+                          : `${t.id}: open walkthrough trace`;
                         return (
                           <a
                             key={t.id}
                             class={cls}
-                            href={`trace-${t.id}.html`}
-                            aria-label={`${t.id}: open walkthrough trace`}
+                            href={traceHref}
+                            aria-label={traceLabel}
                             data-ticket={t.id}
                           />
                         );
@@ -441,7 +487,14 @@ export function ReportView(props: {
             </span>
             <span class="callout">
               <span class="callout-line" aria-hidden="true" />
-              <a class="link-arrow" href={`trace-${exampleId}.html`}>
+              <a
+                class="link-arrow"
+                href={
+                  selectedRun?.recorded
+                    ? `trace.html?ticket=${exampleId}&model=${encodeURIComponent(wallModelId)}`
+                    : `trace-${exampleId}.html`
+                }
+              >
                 {exampleId} · At the {dataset.policy.threshold_display} line
               </a>
             </span>

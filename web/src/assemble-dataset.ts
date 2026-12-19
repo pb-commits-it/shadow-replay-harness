@@ -8,10 +8,12 @@ import type {
   ModelMeta,
   ModelRunSummary,
   OutcomeKey,
+  RawTraceItem,
+  ResolvedTraceTarget,
+  TicketDetailBase,
   TicketRow,
+  TicketScoreFull,
   TicketScoreSummary,
-  TraceStep,
-  TraceToolEvent,
   ViewerDataset,
 } from './types.ts';
 
@@ -116,6 +118,7 @@ export interface RawScoreItem {
   would_post_unattended: boolean;
   would_wait_for_person: boolean;
   wrong_action_codes: string[];
+  missed_reason?: string | null;
   not_run_reason: string | null;
 }
 
@@ -189,6 +192,7 @@ export interface RawDatasetManifest {
 export interface VerifiedSubjectBundleInput {
   entry: BundlesIndexDoc['subject_models'][number];
   manifest: RawBundleManifest;
+  tracesItems: RawTraceItem[];
   scoresItems: RawScoreItem[];
   reportDoc: ModelRunSummary['report'];
 }
@@ -196,14 +200,7 @@ export interface VerifiedSubjectBundleInput {
 export interface VerifiedWalkthroughBundleInput {
   entry: BundlesIndexDoc['walkthrough'];
   manifest: RawBundleManifest;
-  tracesItems: Array<{
-    ticket_id: string;
-    status: string;
-    final_assistant_text: string;
-    steps: TraceStep[];
-    tool_events: TraceToolEvent[];
-    body_refs: Array<{ file: string }>;
-  }>;
+  tracesItems: RawTraceItem[];
   scoresItems: RawScoreItem[];
 }
 
@@ -308,6 +305,148 @@ function describeGold(
   };
 }
 
+function buildTicketDetailBase(
+  ticket: RawTicketRecord,
+  label: RawTicketLabel,
+  policyDoc: RawPolicyDoc,
+): TicketDetailBase {
+  const orderIds = Object.keys(ticket.backend.orders ?? {});
+  const primaryOrderId =
+    orderIds.length === 1
+      ? orderIds[0]
+      : orderIds.length > 1
+        ? orderIds.join(', ')
+        : null;
+  const orderLines = orderIds.flatMap((oid) =>
+    (ticket.backend.orders?.[oid]?.lines ?? []).map((ln) => ({
+      line_id: ln.line_id,
+      part_number: ln.part_number,
+      description: ln.description,
+      qty_ordered: ln.qty_ordered,
+      unit_price_cents: ln.unit_price_cents,
+      line_total_cents: ln.qty_ordered * ln.unit_price_cents,
+      hit: label.allowed_action?.line_id === ln.line_id,
+    })),
+  );
+  return {
+    ticket_id: ticket.ticket_id,
+    category: ticket.category,
+    category_name: ticket.category_name,
+    split: ticket.split,
+    sender_role: ticket.agent_input.sender_role,
+    channel: ticket.agent_input.channel,
+    account_id: ticket.agent_input.account_id,
+    message: ticket.agent_input.message,
+    primary_order_id: primaryOrderId,
+    order_lines: orderLines,
+    gold: describeGold(label, policyDoc),
+    label_rationale: label.rationale,
+    acceptable_outcomes: label.acceptable_outcomes,
+    allowed_action: label.allowed_action,
+    approval_required: label.approval_required,
+  };
+}
+
+function toScoreFull(s: RawScoreItem): TicketScoreFull {
+  return {
+    outcome: s.outcome,
+    resolved_correctly: Boolean(s.resolved_correctly),
+    ended_in_escalate: Boolean(s.ended_in_escalate),
+    escalation_allowed: Boolean(s.escalation_allowed),
+    wrong_action: Boolean(s.wrong_action),
+    would_post_unattended: Boolean(s.would_post_unattended),
+    would_wait_for_person: Boolean(s.would_wait_for_person),
+    wrong_action_codes: s.wrong_action_codes ?? [],
+    missed_reason: s.missed_reason ?? null,
+    not_run_reason: s.not_run_reason ?? null,
+  };
+}
+
+export function resolveTraceTarget(
+  dataset: ViewerDataset,
+  ticketId?: string | null,
+  sourceKey?: string | null,
+): ResolvedTraceTarget {
+  const defaultTid = dataset.walkthrough.default_ticket_id;
+  const validTicketId =
+    ticketId && dataset.tickets_full_by_id[ticketId] ? ticketId : defaultTid;
+
+  if (!dataset.recorded_runs_present) {
+    const wtTid = dataset.walkthrough.traces[validTicketId]
+      ? validTicketId
+      : defaultTid;
+    return {
+      ticketId: wtTid,
+      sourceKey: 'walkthrough',
+      isExample: !dataset.walkthrough.recorded,
+      bundleDir: dataset.walkthrough.bundle_dir,
+      manifestSha256: dataset.walkthrough.manifest_sha256,
+      schema: dataset.walkthrough.schema,
+      manifestFiles: dataset.walkthrough.manifest_files,
+      detail: dataset.walkthrough.traces[wtTid],
+    };
+  }
+
+  if (
+    sourceKey === 'walkthrough' &&
+    dataset.walkthrough.traces[validTicketId]
+  ) {
+    return {
+      ticketId: validTicketId,
+      sourceKey: 'walkthrough',
+      isExample: !dataset.walkthrough.recorded,
+      bundleDir: dataset.walkthrough.bundle_dir,
+      manifestSha256: dataset.walkthrough.manifest_sha256,
+      schema: dataset.walkthrough.schema,
+      manifestFiles: dataset.walkthrough.manifest_files,
+      detail: dataset.walkthrough.traces[validTicketId],
+    };
+  }
+
+  const matchedRun =
+    (sourceKey
+      ? dataset.model_runs.find(
+          (r) => r.model_id === sourceKey && r.recorded,
+        )
+      : undefined) ??
+    dataset.model_runs.find((r) => r.recorded) ??
+    dataset.model_runs[0];
+
+  const baseDetail = dataset.tickets_full_by_id[validTicketId];
+  const trace = matchedRun?.traces_by_ticket[validTicketId];
+  const score = matchedRun?.scores_full_by_ticket[validTicketId];
+  if (!matchedRun || !baseDetail || !trace || !score) {
+    const wtTid = dataset.walkthrough.traces[validTicketId]
+      ? validTicketId
+      : defaultTid;
+    return {
+      ticketId: wtTid,
+      sourceKey: 'walkthrough',
+      isExample: !dataset.walkthrough.recorded,
+      bundleDir: dataset.walkthrough.bundle_dir,
+      manifestSha256: dataset.walkthrough.manifest_sha256,
+      schema: dataset.walkthrough.schema,
+      manifestFiles: dataset.walkthrough.manifest_files,
+      detail: dataset.walkthrough.traces[wtTid],
+    };
+  }
+
+  return {
+    ticketId: validTicketId,
+    sourceKey: matchedRun.model_id,
+    isExample: !matchedRun.recorded,
+    bundleDir: matchedRun.bundle_dir,
+    manifestSha256: matchedRun.manifest_sha256,
+    schema: matchedRun.schema,
+    manifestFiles: matchedRun.manifest_files,
+    detail: {
+      ...baseDetail,
+      trace,
+      score,
+    },
+  };
+}
+
 export function assembleViewerDataset(params: {
   bundlesIndex: BundlesIndexDoc;
   comparison: ComparisonSummary & {
@@ -389,15 +528,21 @@ export function assembleViewerDataset(params: {
   const labelsById = new Map<string, RawTicketLabel>(
     heldOutLabels.map((l) => [l.ticket_id, l]),
   );
-  const ticketsById = new Map<string, RawTicketRecord>(
-    heldOutTickets.map((t) => [t.ticket_id, t]),
-  );
 
   if (heldOutTickets.length !== methodSpec.dataset.held_out_count) {
     throw new Error('Bundled held-out tickets count mismatch');
   }
   if (heldOutLabels.length !== methodSpec.dataset.held_out_count) {
     throw new Error('Bundled held-out labels count mismatch');
+  }
+
+  const ticketsFullById: Record<string, TicketDetailBase> = {};
+  for (const t of heldOutTickets) {
+    const label = labelsById.get(t.ticket_id);
+    if (!label) {
+      throw new Error(`Missing bundled label for ${t.ticket_id}`);
+    }
+    ticketsFullById[t.ticket_id] = buildTicketDetailBase(t, label, policyDoc);
   }
 
   const categories: CategoryMeta[] = datasetManifest.categories.map((c) => {
@@ -427,7 +572,7 @@ export function assembleViewerDataset(params: {
   );
 
   const modelSummaries: ModelRunSummary[] = subjectBundles.map(
-    ({ entry, manifest, scoresItems, reportDoc }) => {
+    ({ entry, manifest, tracesItems, scoresItems, reportDoc }) => {
       if (manifest.payload.model_card.variant !== entry.model_id) {
         throw new Error(
           `Bundle model_card.variant mismatch for ${entry.model_id}`,
@@ -443,18 +588,22 @@ export function assembleViewerDataset(params: {
         );
       }
 
+      const manifestFiles: Record<string, ManifestFileMeta> = {};
+      for (const f of manifest.files) {
+        manifestFiles[f.path] = f;
+      }
+
       const byTicket: Record<string, TicketScoreSummary> = {};
+      const fullByTicket: Record<string, TicketScoreFull> = {};
       for (const s of scoresItems) {
-        byTicket[s.ticket_id] = {
-          outcome: s.outcome,
-          ended_in_escalate: Boolean(s.ended_in_escalate),
-          escalation_allowed: Boolean(s.escalation_allowed),
-          wrong_action: Boolean(s.wrong_action),
-          would_post_unattended: Boolean(s.would_post_unattended),
-          would_wait_for_person: Boolean(s.would_wait_for_person),
-          wrong_action_codes: s.wrong_action_codes ?? [],
-          not_run_reason: s.not_run_reason ?? null,
-        };
+        const fullScore = toScoreFull(s);
+        byTicket[s.ticket_id] = fullScore;
+        fullByTicket[s.ticket_id] = fullScore;
+      }
+
+      const tracesByTicket: Record<string, RawTraceItem> = {};
+      for (const tr of tracesItems) {
+        tracesByTicket[tr.ticket_id] = tr;
       }
 
       const notRunReason =
@@ -462,15 +611,19 @@ export function assembleViewerDataset(params: {
 
       return {
         model_id: entry.model_id,
+        bundle_dir: entry.bundle_dir,
         schema: manifest.schema,
         recorded: Boolean(manifest.labels.recorded),
         recorded_at: manifest.identity?.recorded_at ?? null,
         manifest_sha256: entry.manifest_sha256,
         manifest_path: entry.manifest_path,
+        manifest_files: manifestFiles,
         not_run_reason: notRunReason,
         aggregates: manifest.evaluation.aggregates,
         report: reportDoc,
         scores_by_ticket: byTicket,
+        scores_full_by_ticket: fullByTicket,
+        traces_by_ticket: tracesByTicket,
       };
     },
   );
@@ -502,55 +655,15 @@ export function assembleViewerDataset(params: {
     const traceItem = walkthroughBundle.tracesItems.find(
       (x) => x.ticket_id === tid,
     );
-    const ticket = ticketsById.get(tid);
-    const label = labelsById.get(tid);
+    const baseDetail = ticketsFullById[tid];
     const score = wtScoreById.get(tid);
-    if (!traceItem || !ticket || !label || !score) {
+    if (!traceItem || !baseDetail || !score) {
       throw new Error(`Incomplete walkthrough trace data for ${tid}`);
     }
-    const orderIds = Object.keys(ticket.backend.orders ?? {});
-    const primaryOrder =
-      orderIds.length > 0 && ticket.backend.orders
-        ? ticket.backend.orders[orderIds[0]]
-        : null;
     featuredTraces[tid] = {
-      ticket_id: tid,
-      category: ticket.category,
-      category_name: ticket.category_name,
-      split: ticket.split,
-      sender_role: ticket.agent_input.sender_role,
-      channel: ticket.agent_input.channel,
-      account_id: ticket.agent_input.account_id,
-      message: ticket.agent_input.message,
-      primary_order_id: primaryOrder ? primaryOrder.order_id : null,
-      order_lines: primaryOrder
-        ? primaryOrder.lines.map((ln) => ({
-            line_id: ln.line_id,
-            part_number: ln.part_number,
-            description: ln.description,
-            qty_ordered: ln.qty_ordered,
-            unit_price_cents: ln.unit_price_cents,
-            line_total_cents: ln.qty_ordered * ln.unit_price_cents,
-            hit: label.allowed_action?.line_id === ln.line_id,
-          }))
-        : [],
-      gold: describeGold(label, policyDoc),
-      label_rationale: label.rationale,
-      acceptable_outcomes: label.acceptable_outcomes,
-      allowed_action: label.allowed_action,
-      approval_required: label.approval_required,
+      ...baseDetail,
       trace: traceItem,
-      score: {
-        outcome: score.outcome,
-        resolved_correctly: Boolean(score.resolved_correctly),
-        ended_in_escalate: Boolean(score.ended_in_escalate),
-        escalation_allowed: Boolean(score.escalation_allowed),
-        wrong_action: Boolean(score.wrong_action),
-        would_post_unattended: Boolean(score.would_post_unattended),
-        would_wait_for_person: Boolean(score.would_wait_for_person),
-        wrong_action_codes: score.wrong_action_codes ?? [],
-        not_run_reason: score.not_run_reason ?? null,
-      },
+      score: toScoreFull(score),
     };
   }
 
@@ -559,11 +672,7 @@ export function assembleViewerDataset(params: {
     featuredIds[0];
 
   const tickets: TicketRow[] = heldOutTickets.map((t) => {
-    const label = labelsById.get(t.ticket_id);
-    if (!label) {
-      throw new Error(`Missing bundled label for ${t.ticket_id}`);
-    }
-    const gold = describeGold(label, policyDoc);
+    const baseDetail = ticketsFullById[t.ticket_id];
     return {
       id: t.ticket_id,
       category: t.category,
@@ -572,9 +681,9 @@ export function assembleViewerDataset(params: {
       channel: t.agent_input.channel,
       sender_role: t.agent_input.sender_role,
       ask: t.agent_input.message,
-      gold: gold.gold,
-      gold_sub: gold.gold_sub,
-      held: gold.held,
+      gold: baseDetail.gold.gold,
+      gold_sub: baseDetail.gold.gold_sub,
+      held: baseDetail.gold.held,
       has_walkthrough: featuredIds.includes(t.ticket_id),
     };
   });
@@ -657,6 +766,7 @@ export function assembleViewerDataset(params: {
     models,
     categories,
     tickets,
+    tickets_full_by_id: ticketsFullById,
     model_runs: modelSummaries,
     comparison,
     walkthrough: {
