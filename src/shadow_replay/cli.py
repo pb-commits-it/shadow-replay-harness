@@ -1,15 +1,30 @@
-"""Command-line interface for shadow-replay-harness (Slices 2-4)."""
+"""Command-line interface for shadow-replay-harness (Slices 2-5)."""
 
 from __future__ import annotations
 
 import argparse
 import json
 import sys
+import tempfile
 from pathlib import Path
+from typing import Any
+
+from fieldkit.recorded import verify as verify_bundle
 
 from shadow_replay.agent.policy import load_support_policy
-from shadow_replay.canonical import ArtifactError, canonical_bytes, sha256_hex
+from shadow_replay.canonical import (
+    ArtifactError,
+    canonical_bytes,
+    parse_strict_json,
+    sha256_hex,
+)
+from shadow_replay.compare import ModelComparisonInput, build_comparison
 from shadow_replay.controls import run_and_verify_controls
+from shadow_replay.export import (
+    build_prereplay_bundle_suite,
+    export_run_bundle,
+    ticket_score_from_dict,
+)
 from shadow_replay.labeller import label_ticket_record
 from shadow_replay.runner.run import run_model_replay
 from shadow_replay.tickets.generator import (
@@ -110,6 +125,212 @@ def _cmd_run(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_export(args: argparse.Namespace) -> int:
+    bundle_dir, verified = export_run_bundle(
+        run_dir=Path(args.run_dir),
+        tickets_dir=Path(args.tickets_dir),
+        bundles_root=Path(args.bundles_root),
+        recorded=bool(args.recorded),
+        source_commit=args.source_commit,
+        build_commit=args.build_commit,
+        recorded_at=args.recorded_at,
+    )
+    print(
+        json.dumps(
+            {
+                "bundle_dir": str(bundle_dir),
+                "manifest_sha256": verified.manifest_sha256,
+                "schema": verified.manifest["schema"],
+                "status": "ok",
+            },
+            sort_keys=True,
+        )
+    )
+    return 0
+
+
+def _cmd_prereplay_suite(args: argparse.Namespace) -> int:
+    with tempfile.TemporaryDirectory() as tmp:
+        index = build_prereplay_bundle_suite(
+            tickets_dir=Path(args.tickets_dir),
+            bundles_root=Path(args.bundles_root),
+            comparisons_dir=Path(args.comparisons_dir),
+            scratch_runs_root=Path(tmp),
+            source_commit=args.source_commit,
+            build_commit=args.build_commit,
+        )
+    print(
+        json.dumps(
+            {"status": "written", "subject_models": len(index["subject_models"])},
+            sort_keys=True,
+        )
+    )
+    return 0
+
+
+def _cmd_verify(args: argparse.Namespace) -> int:
+    bundles_root = Path(args.bundles_root)
+    latest_path = bundles_root / "latest.json"
+    if not latest_path.is_file():
+        raise ArtifactError(f"Missing bundles index: {latest_path}")
+    latest = parse_strict_json(latest_path.read_text(encoding="utf-8"))
+    if not isinstance(latest, dict) or latest.get("schema") != "support.bundles-index.v1":
+        raise ArtifactError("Invalid bundles/latest.json schema")
+
+    verified_by_sha: dict[str, Any] = {}
+    for sub_dir in sorted(p for p in bundles_root.iterdir() if p.is_dir()):
+        if sub_dir.name.startswith(".staging-"):
+            raise ArtifactError(f"Leftover unverified staging directory in bundles: {sub_dir}")
+        m_path = sub_dir / "manifest.json"
+        if not m_path.is_file():
+            raise ArtifactError(f"Bundle directory missing manifest.json: {sub_dir}")
+        verified = verify_bundle(m_path)
+        if verified.manifest_sha256 != sub_dir.name:
+            raise ArtifactError(
+                f"Bundle dir {sub_dir.name} != manifest sha256 {verified.manifest_sha256}"
+            )
+        verified_by_sha[verified.manifest_sha256] = verified.manifest
+
+    if not verified_by_sha:
+        raise ArtifactError("No bundles found to verify")
+
+    # S6: Bind bundles/latest.json entries to their verified manifests and comparison file!
+    subj_entries = latest.get("subject_models")
+    if not isinstance(subj_entries, list) or len(subj_entries) != 3:
+        raise ArtifactError("bundles/latest.json must list all 3 subject_models")
+    any_recorded = False
+    for entry in subj_entries:
+        sha = str(entry["manifest_sha256"])
+        if sha not in verified_by_sha:
+            raise ArtifactError(f"bundles/latest.json references missing bundle {sha}")
+        m_doc = verified_by_sha[sha]
+        if m_doc["payload"]["model_card"]["variant"] != entry["model_id"]:
+            raise ArtifactError(
+                f"Model swap in bundles/latest.json: claimed {entry['model_id']!r}, "
+                f"manifest has {m_doc['payload']['model_card']['variant']!r}"
+            )
+        if bool(m_doc["labels"]["recorded"]) != bool(entry["recorded"]):
+            raise ArtifactError("bundles/latest.json recorded flag disagrees with manifest")
+        if m_doc["schema"] != entry["schema"]:
+            raise ArtifactError("bundles/latest.json schema disagrees with manifest")
+        if bool(entry["recorded"]):
+            any_recorded = True
+
+    if bool(latest.get("recorded_runs_present")) != any_recorded:
+        raise ArtifactError("bundles/latest.json recorded_runs_present disagrees with manifests")
+
+    wt = latest["walkthrough"]
+    wt_sha = str(wt["manifest_sha256"])
+    if wt_sha not in verified_by_sha:
+        raise ArtifactError("bundles/latest.json walkthrough references missing bundle")
+    wt_doc = verified_by_sha[wt_sha]
+    if (
+        bool(wt_doc["labels"]["recorded"]) != bool(wt["recorded"])
+        or wt_doc["schema"] != wt["schema"]
+    ):
+        raise ArtifactError("bundles/latest.json walkthrough metadata disagrees with manifest")
+
+    comp_meta = latest.get("comparison")
+    if not isinstance(comp_meta, dict) or not isinstance(comp_meta.get("path"), str):
+        raise ArtifactError("bundles/latest.json missing required comparison metadata")
+    comp_candidate = bundles_root.parent / comp_meta["path"]
+    if not comp_candidate.is_file():
+        raise ArtifactError(
+            f"Missing comparison file referenced by bundles/latest.json: {comp_candidate}"
+        )
+    comp_bytes = comp_candidate.read_bytes()
+    if sha256_hex(comp_bytes) != comp_meta.get("sha256"):
+        raise ArtifactError("bundles/latest.json comparison.sha256 mismatch")
+    comp_doc = parse_strict_json(comp_bytes.decode("utf-8"))
+    if bool(comp_doc.get("recorded")) != bool(comp_meta.get("recorded")):
+        raise ArtifactError("bundles/latest.json comparison.recorded mismatch")
+
+    print(
+        json.dumps(
+            {"bundles_verified": len(verified_by_sha), "status": "ok"},
+            sort_keys=True,
+        )
+    )
+    return 0
+
+
+def _cmd_compare(args: argparse.Namespace) -> int:
+    bundles_root = Path(args.bundles_root)
+    comp_path = Path(args.comparison_file)
+    latest = parse_strict_json((bundles_root / "latest.json").read_text(encoding="utf-8"))
+
+    comp_inputs: list[ModelComparisonInput] = []
+    all_recorded = True
+    for entry in latest["subject_models"]:
+        m_id = str(entry["model_id"])
+        m_sha = str(entry["manifest_sha256"])
+        verified = verify_bundle(bundles_root / m_sha / "manifest.json")
+        if verified.manifest["payload"]["model_card"]["variant"] != m_id:
+            raise ArtifactError(
+                f"Model swap in latest.json: {m_id!r} != "
+                f"{verified.manifest['payload']['model_card']['variant']!r}"
+            )
+        is_rec = bool(verified.manifest["labels"]["recorded"])
+        if (
+            bool(entry.get("recorded")) != is_rec
+            or entry.get("schema") != verified.manifest["schema"]
+        ):
+            raise ArtifactError("bundles/latest.json entry disagrees with verified manifest")
+        if not is_rec:
+            all_recorded = False
+        raw_idx = parse_strict_json(
+            verified.read(verified.manifest["evaluation"]["raw"]["file"]).decode("utf-8")
+        )
+        scores_doc = parse_strict_json(verified.read(raw_idx["scores"]["file"]).decode("utf-8"))
+        scores = tuple(ticket_score_from_dict(s) for s in scores_doc["items"])
+        not_run_cnt = int(verified.manifest["evaluation"]["aggregates"]["not_run"])
+        if not_run_cnt == len(scores):
+            status = "not_run"
+            out_err = verified.manifest["payload"]["output"].get("error")
+            reason: str | None = (
+                str(out_err)
+                if isinstance(out_err, str) and out_err
+                else "Awaiting execution on one 12 GB RTX 5070."
+            )
+        elif is_rec:
+            status = "recorded"
+            reason = None
+        else:
+            status = "example"
+            reason = None
+        comp_inputs.append(
+            ModelComparisonInput(
+                model_id=m_id,
+                bundle_sha256=m_sha,
+                status=status,
+                scores=scores,
+                not_run_reason=reason,
+            )
+        )
+
+    recomputed = build_comparison(tuple(comp_inputs), recorded=all_recorded)
+    if args.check:
+        actual_bytes = comp_path.read_bytes()
+        actual = parse_strict_json(actual_bytes.decode("utf-8"))
+        if actual != recomputed:
+            raise ArtifactError("Paired comparison artifact does not match bundles")
+        comp_meta = latest.get("comparison")
+        if isinstance(comp_meta, dict) and sha256_hex(actual_bytes) != comp_meta.get("sha256"):
+            raise ArtifactError("bundles/latest.json comparison.sha256 does not match file")
+        print(
+            json.dumps(
+                {"recorded": recomputed["recorded"], "status": "ok"},
+                sort_keys=True,
+            )
+        )
+        return 0
+
+    comp_path.parent.mkdir(parents=True, exist_ok=True)
+    comp_path.write_bytes(canonical_bytes(recomputed) + b"\n")
+    print(json.dumps({"recorded": recomputed["recorded"], "status": "written"}, sort_keys=True))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="shadow-replay")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -136,6 +357,34 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--endpoint", required=True)
     p_run.add_argument("--split", choices=("held-out", "development"), default="held-out")
     p_run.set_defaults(func=_cmd_run)
+
+    p_export = sub.add_parser("export", help="Export run to content-addressed bundle")
+    p_export.add_argument("--run-dir", required=True)
+    p_export.add_argument("--tickets-dir", default="data/tickets")
+    p_export.add_argument("--bundles-root", default="bundles")
+    p_export.add_argument("--recorded", action="store_true")
+    p_export.add_argument("--recorded-at")
+    p_export.add_argument("--source-commit", default="0" * 40)
+    p_export.add_argument("--build-commit", default="0" * 40)
+    p_export.set_defaults(func=_cmd_export)
+
+    p_suite = sub.add_parser("prereplay-suite", help="Build pre-replay example bundles")
+    p_suite.add_argument("--tickets-dir", default="data/tickets")
+    p_suite.add_argument("--bundles-root", default="bundles")
+    p_suite.add_argument("--comparisons-dir", default="comparisons")
+    p_suite.add_argument("--source-commit", default="0" * 40)
+    p_suite.add_argument("--build-commit", default="0" * 40)
+    p_suite.set_defaults(func=_cmd_prereplay_suite)
+
+    p_verify = sub.add_parser("verify", help="Verify all exported bundles")
+    p_verify.add_argument("--bundles-root", default="bundles")
+    p_verify.set_defaults(func=_cmd_verify)
+
+    p_comp = sub.add_parser("compare", help="Compute or verify 3-model comparison")
+    p_comp.add_argument("--bundles-root", default="bundles")
+    p_comp.add_argument("--comparison-file", default="comparisons/latest.json")
+    p_comp.add_argument("--check", action="store_true")
+    p_comp.set_defaults(func=_cmd_compare)
 
     return parser
 

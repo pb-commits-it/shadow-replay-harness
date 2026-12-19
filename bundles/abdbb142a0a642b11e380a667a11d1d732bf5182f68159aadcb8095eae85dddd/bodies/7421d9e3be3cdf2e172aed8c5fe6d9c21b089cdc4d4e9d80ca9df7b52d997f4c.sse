@@ -1,0 +1,6 @@
+data: {"choices": [{"delta": {"role": "assistant", "tool_calls": [{"function": {"arguments": "{\"disposition\": \"resolved_action\", \"message\": \"Submitted return proposal for SO-800839 (SO-800839-1); approved within policy.\"}", "name": "reply"}, "id": "call_t0076_3", "index": 0, "type": "function"}]}, "finish_reason": null, "index": 0}], "id": "step-T-0076-attempt-1-3"}
+
+data: {"choices": [{"delta": {}, "finish_reason": "tool_calls", "index": 0}], "id": "step-T-0076-attempt-1-3", "usage": {"completion_tokens": 28, "prompt_tokens": 455, "total_tokens": 483}}
+
+data: [DONE]
+

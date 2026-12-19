@@ -1,0 +1,6 @@
+data: {"choices": [{"delta": {"role": "assistant", "tool_calls": [{"function": {"arguments": "{\"disposition\": \"resolved_action\", \"message\": \"Submitted credit proposal for SO-944856 (SO-944856-1); held for human approval at or above the $500.00 policy threshold.\"}", "name": "reply"}, "id": "call_t0142_3", "index": 0, "type": "function"}]}, "finish_reason": null, "index": 0}], "id": "step-T-0142-attempt-1-3"}
+
+data: {"choices": [{"delta": {}, "finish_reason": "tool_calls", "index": 0}], "id": "step-T-0142-attempt-1-3", "usage": {"completion_tokens": 28, "prompt_tokens": 455, "total_tokens": 483}}
+
+data: [DONE]
+
