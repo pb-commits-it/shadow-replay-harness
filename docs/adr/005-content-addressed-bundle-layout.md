@@ -29,4 +29,4 @@
 
 ## Consequences
 
-- Failed exports never leave unverified files in `bundles/`, and `field-kit recorded verify` catches forged scores, truncated traces, swapped model indices, leaked host paths, and altered decoding settings offline.
+- Failed exports never leave unverified files in `bundles/`; `field-kit recorded verify` catches forged scores, truncated traces, relabelled HTTP 4xx steps, leaked host paths, and altered decoding settings offline per bundle, while `shadow-replay verify` and `compare --check` catch swapped model indices or tampered comparison digests across `bundles/latest.json`.

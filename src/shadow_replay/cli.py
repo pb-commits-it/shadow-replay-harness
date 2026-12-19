@@ -233,13 +233,16 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     comp_meta = latest.get("comparison")
     if isinstance(comp_meta, dict) and isinstance(comp_meta.get("path"), str):
         comp_candidate = bundles_root.parent / comp_meta["path"]
-        if comp_candidate.is_file():
-            comp_bytes = comp_candidate.read_bytes()
-            if sha256_hex(comp_bytes) != comp_meta.get("sha256"):
-                raise ArtifactError("bundles/latest.json comparison.sha256 mismatch")
-            comp_doc = parse_strict_json(comp_bytes.decode("utf-8"))
-            if bool(comp_doc.get("recorded")) != bool(comp_meta.get("recorded")):
-                raise ArtifactError("bundles/latest.json comparison.recorded mismatch")
+        if not comp_candidate.is_file():
+            raise ArtifactError(
+                f"Missing comparison file referenced by bundles/latest.json: {comp_candidate}"
+            )
+        comp_bytes = comp_candidate.read_bytes()
+        if sha256_hex(comp_bytes) != comp_meta.get("sha256"):
+            raise ArtifactError("bundles/latest.json comparison.sha256 mismatch")
+        comp_doc = parse_strict_json(comp_bytes.decode("utf-8"))
+        if bool(comp_doc.get("recorded")) != bool(comp_meta.get("recorded")):
+            raise ArtifactError("bundles/latest.json comparison.recorded mismatch")
 
     print(
         json.dumps(

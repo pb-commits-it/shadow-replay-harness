@@ -82,8 +82,12 @@ _EXTENDED_PRIVATE_KEYS: frozenset[str] = frozenset(
 )
 
 _EXTENDED_PRIVATE_PATH_RE = re.compile(
-    r"(?:(?:\A|(?<=[\s\"':=(]))/(?:Users|home|private|var|tmp|mnt|Volumes|opt|srv|data|root|etc)(?:/|\Z)"
-    r"|(?:\A|(?<=[\s\"':=(]))[A-Za-z]:[\\/]"
+    r"(?:(?<![\w.~-])/(?:Users|home|private|var|tmp|mnt|Volumes|opt|srv|data|root|etc)(?:/|\Z)"
+    r"|\\[rnt]/(?:Users|home|private|var|tmp|mnt|Volumes|opt|srv|data|root|etc)(?:/|\Z)"
+    r"|\\/(?:Users|home|private|var|tmp|mnt|Volumes|opt|srv|data|root|etc)(?:\\/|/)"
+    r"|(?<![\w.~-])~/"
+    r"|(?<![\w.~-])[A-Za-z]:[\\/]"
+    r"|\\\\[A-Za-z0-9._-]+\\[A-Za-z0-9$._-]+"
     r"|file://"
     r"|https?://[^/\s]*@)",
     re.IGNORECASE,
@@ -322,6 +326,7 @@ def _verify_trace_against_raw_bodies(
     ticket_raw: dict[str, Any],
     trace_raw: dict[str, Any],
     contents: dict[str, bytes],
+    mime_by_path: dict[str, str],
     policy: SupportPolicyV1,
     expected_model_id: str,
     disable_thinking: bool,
@@ -397,6 +402,10 @@ def _verify_trace_against_raw_bodies(
         reject_bundle_private(raw_resp.decode("utf-8", errors="strict"))
 
         if isinstance(step_err, str) and step_err.startswith("http_4"):
+            if mime_by_path.get(resp_file) != "text/plain":
+                raise ArtifactError(
+                    f"HTTP 4xx step must reference a text/plain response body on {tid}"
+                )
             if step.get("tool_calls"):
                 raise ArtifactError(f"HTTP 4xx step cannot claim tool_calls on {tid}")
             consumed_responses.append(
@@ -413,6 +422,10 @@ def _verify_trace_against_raw_bodies(
             ended_cleanly = True
             continue
 
+        if mime_by_path.get(resp_file) != "text/event-stream":
+            raise ArtifactError(
+                f"SSE response step must reference a text/event-stream body on {tid}"
+            )
         sse_text, sse_calls, p_tok, c_tok, fin_reason = parse_sse_wire_bytes(raw_resp)
         if sse_calls != step.get("tool_calls"):
             raise ArtifactError(f"Step tool_calls do not match raw SSE stream on {tid}")
@@ -448,6 +461,7 @@ def _verify_trace_against_raw_bodies(
             if not isinstance(parsed_args, dict):
                 protocol_failed = True
                 break
+            reject_bundle_private(parsed_args)
             parsed_turn_calls.append((tc["id"], tc["name"], raw_args, parsed_args))
 
         if protocol_failed:
@@ -484,12 +498,19 @@ def _verify_trace_against_raw_bodies(
         if backend.terminal_reached:
             ended_cleanly = True
 
+    if trace_status == "not_run":
+        if backend.terminal_reached or backend.proposals:
+            raise ArtifactError(
+                f"Trace with completed actions cannot claim status='not_run' on {tid}"
+            )
+        if declared_events:
+            raise ArtifactError(f"not_run trace must declare empty tool_events on {tid}")
+        return ()
+
     if trace_status == "completed" and not (ended_cleanly or len(steps) == step_budget):
         raise ArtifactError(
             f"Truncated trace on {tid}: status='completed' without valid stop or step_budget"
         )
-    if trace_status == "not_run" and (backend.terminal_reached or backend.proposals):
-        raise ArtifactError(f"Trace with completed actions cannot claim status='not_run' on {tid}")
 
     replayed_dicts = [ev.to_dict() for ev in backend.events]
     if replayed_dicts != declared_events:
@@ -507,12 +528,14 @@ def verify_support_ticket_score_v1(
     reject_bundle_private(manifest)
     is_recorded = manifest.get("schema") == "field.recorded-run.v1"
 
+    mime_by_path: dict[str, str] = {}
     for entry in manifest["files"]:
         rel = PurePosixPath(str(entry["path"]))
         if len(rel.parts) != 2 or rel.parts[0] not in ALLOWED_ROLE_DIRS:
             raise ArtifactError(
                 f"Payload file outside allowed role subdirectories: {entry['path']!r}"
             )
+        mime_by_path[str(entry["path"])] = str(entry["mime"])
         if entry.get("role") == "request":
             req_raw_doc = parse_strict_json(contents[str(entry["path"])].decode("utf-8"))
             reject_bundle_private(req_raw_doc)
@@ -674,6 +697,7 @@ def verify_support_ticket_score_v1(
             ticket_raw=ticket_raw,
             trace_raw=trace_raw,
             contents=contents,
+            mime_by_path=mime_by_path,
             policy=policy,
             expected_model_id=expected_model_id,
             disable_thinking=disable_thinking,

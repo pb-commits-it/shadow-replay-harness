@@ -232,6 +232,7 @@ def clean_walkthrough_bundle(tmp_path_factory: pytest.TempPathFactory) -> dict[s
         ("injected_extended_oracle_key", "oracle|scoring answer"),
         ("forged_display_text", "display_text tampered"),
         ("tampered_request_seed", "Request seed"),
+        ("relabeled_sse_as_http400", "text/plain"),
     ],
 )
 def test_tamper_suite_exits_nonzero_with_expected_reason(
@@ -314,6 +315,13 @@ def test_tamper_suite_exits_nonzero_with_expected_reason(
         req_doc["seed"] = 999
         _rewrite_content_addressed_json(tampered_dir, manifest, req_rel, req_doc)
         _rebind_bundle(tampered_dir, manifest)
+    elif tamper_kind == "relabeled_sse_as_http400":
+        traces_rel = raw_idx["traces"]["file"]
+        traces_doc = read_json((tampered_dir / traces_rel).read_bytes())
+        traces_doc["items"][0]["steps"][-1]["error"] = "http_400"
+        traces_doc["items"][0]["steps"][-1]["tool_calls"] = []
+        _rewrite_content_addressed_json(tampered_dir, manifest, traces_rel, traces_doc)
+        _rebind_bundle(tampered_dir, manifest)
 
     with pytest.raises((InvalidArtifact, FileNotFoundError)) as exc_info:
         verify(m_path)
@@ -323,19 +331,26 @@ def test_tamper_suite_exits_nonzero_with_expected_reason(
     assert proc.returncode != 0
 
 
-def test_runner_to_export_to_verify_matrix_and_clean_refusal(tmp_path: Path) -> None:
-    """M1 + M2 + M3 + S7: Real run_model_replay -> export_run_bundle -> verify across edge cases."""
+def test_runner_to_export_to_verify_matrix_and_clean_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """M1 + M2 + M3 + S7 + S9: Real run_model_replay -> export_run_bundle -> verify edge cases."""
+    from shadow_replay.runner.client import LoopbackChatClient
+
     held_tickets, _, _ = load_frozen_split(TICKETS_DIR, "held-out")
     t0 = held_tickets[0]
     manifest_sha = sha256_hex((TICKETS_DIR / "manifest.json").read_bytes())
 
     scenario = "parallel_no_ids"
+    fault_once = False
 
     class _EdgeHandler(BaseHTTPRequestHandler):
         def do_POST(self) -> None:
+            nonlocal fault_once
             length = int(self.headers.get("Content-Length", "0"))
             body = json.loads(self.rfile.read(length).decode("utf-8"))
-            has_tool_reply = any(m.get("role") == "tool" for m in body.get("messages", []))
+            msgs = body.get("messages", [])
+            tool_reply_count = sum(1 for m in msgs if m.get("role") == "tool")
 
             if scenario == "http_400":
                 err = b'{"error":"context_length_exceeded"}'
@@ -346,17 +361,27 @@ def test_runner_to_export_to_verify_matrix_and_clean_refusal(tmp_path: Path) -> 
                 self.wfile.write(err)
                 return
 
+            if scenario == "fault_after_lookup" and tool_reply_count >= 1 and fault_once:
+                fault_once = False
+                err503 = b'{"error":"temporary_overload"}'
+                self.send_response(503)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(err503)))
+                self.end_headers()
+                self.wfile.write(err503)
+                return
+
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()
 
-            if scenario == "parallel_no_ids" and not has_tool_reply:
-                # M3: Two parallel tool calls WITHOUT explicit id fields + U+2028 in content!
-                c1 = {
+            if scenario == "parallel_no_ids" and tool_reply_count == 0:
+                # M3 + S9: Two parallel id-less lookups + raw UTF-8 U+2028!
+                c1: dict[str, Any] = {
                     "choices": [
                         {
                             "delta": {
-                                "content": "Line1\u2028Line2",
+                                "content": "Line1\u2028Line2\u2029Line3",
                                 "role": "assistant",
                                 "tool_calls": [
                                     {
@@ -370,8 +395,8 @@ def test_runner_to_export_to_verify_matrix_and_clean_refusal(tmp_path: Path) -> 
                                     },
                                     {
                                         "function": {
-                                            "arguments": '{"reason":"parallel_handoff"}',
-                                            "name": "escalate",
+                                            "arguments": '{"order_id":"SO-700001"}',
+                                            "name": "lookup_order",
                                         },
                                         "index": 1,
                                     },
@@ -382,12 +407,66 @@ def test_runner_to_export_to_verify_matrix_and_clean_refusal(tmp_path: Path) -> 
                         }
                     ]
                 }
-                c2 = {
+                c2: dict[str, Any] = {
                     "choices": [{"delta": {}, "finish_reason": "tool_calls", "index": 0}],
                     "usage": {"completion_tokens": 22, "prompt_tokens": 300},
                 }
-            elif scenario == "second_call_malformed" and not has_tool_reply:
-                # M3: Two tool calls in one turn where the 2nd has malformed JSON arguments!
+            elif scenario in ("parallel_no_ids", "fault_after_lookup", "hard_stop_after_lookup"):
+                if tool_reply_count == 0:
+                    c1 = {
+                        "choices": [
+                            {
+                                "delta": {
+                                    "role": "assistant",
+                                    "tool_calls": [
+                                        {
+                                            "function": {
+                                                "arguments": json.dumps(
+                                                    {"account_id": t0["agent_input"]["account_id"]}
+                                                ),
+                                                "name": "lookup_account",
+                                            },
+                                            "id": "c_lkp0",
+                                            "index": 0,
+                                        }
+                                    ],
+                                },
+                                "finish_reason": None,
+                                "index": 0,
+                            }
+                        ]
+                    }
+                    c2 = {
+                        "choices": [{"delta": {}, "finish_reason": "tool_calls", "index": 0}],
+                        "usage": {"completion_tokens": 12, "prompt_tokens": 280},
+                    }
+                else:
+                    c1 = {
+                        "choices": [
+                            {
+                                "delta": {
+                                    "role": "assistant",
+                                    "tool_calls": [
+                                        {
+                                            "function": {
+                                                "arguments": '{"reason":"escalate_turn_two"}',
+                                                "name": "escalate",
+                                            },
+                                            "id": "c_esc2",
+                                            "index": 0,
+                                        }
+                                    ],
+                                },
+                                "finish_reason": None,
+                                "index": 0,
+                            }
+                        ]
+                    }
+                    c2 = {
+                        "choices": [{"delta": {}, "finish_reason": "tool_calls", "index": 0}],
+                        "usage": {"completion_tokens": 14, "prompt_tokens": 340},
+                    }
+            elif scenario == "second_call_malformed" and tool_reply_count == 0:
                 c1 = {
                     "choices": [
                         {
@@ -421,7 +500,7 @@ def test_runner_to_export_to_verify_matrix_and_clean_refusal(tmp_path: Path) -> 
                     "choices": [{"delta": {}, "finish_reason": "tool_calls", "index": 0}],
                     "usage": {"completion_tokens": 15, "prompt_tokens": 290},
                 }
-            elif scenario == "leak_private_path" and not has_tool_reply:
+            elif scenario == "leak_private_path" and tool_reply_count == 0:
                 c1 = {
                     "choices": [
                         {
@@ -431,7 +510,7 @@ def test_runner_to_export_to_verify_matrix_and_clean_refusal(tmp_path: Path) -> 
                                     {
                                         "function": {
                                             "arguments": (
-                                                '{"reason":"Failed reading /private/var/folders/x"}'
+                                                '{"reason":"Log at `/private/tmp/x.log`"}'
                                             ),
                                             "name": "escalate",
                                         },
@@ -452,8 +531,9 @@ def test_runner_to_export_to_verify_matrix_and_clean_refusal(tmp_path: Path) -> 
                     "choices": [{"delta": {}, "finish_reason": "stop", "index": 0}],
                     "usage": {"completion_tokens": 4, "prompt_tokens": 320},
                 }
-            self.wfile.write(f"data: {json.dumps(c1)}\n\n".encode())
-            self.wfile.write(f"data: {json.dumps(c2)}\n\n".encode())
+            # Emit raw UTF-8 (ensure_ascii=False) so U+2028 / U+2029 hit the wire unescaped!
+            self.wfile.write(f"data: {json.dumps(c1, ensure_ascii=False)}\n\n".encode())
+            self.wfile.write(f"data: {json.dumps(c2, ensure_ascii=False)}\n\n".encode())
             self.wfile.write(b"data: [DONE]\n\n")
 
         def log_message(self, format: str, *args: object) -> None:
@@ -465,7 +545,7 @@ def test_runner_to_export_to_verify_matrix_and_clean_refusal(tmp_path: Path) -> 
     try:
         url = f"http://127.0.0.1:{server.server_address[1]}"
 
-        # 1. Parallel calls without IDs + U+2028 + recorded=True provenance mapping (M3 + S7)!
+        # 1. Parallel lookups without IDs -> turn 2 escalate + raw UTF-8 U+2028 + recorded=True!
         scenario = "parallel_no_ids"
         run1 = tmp_path / "run-parallel"
         run_model_replay(
@@ -485,8 +565,8 @@ def test_runner_to_export_to_verify_matrix_and_clean_refusal(tmp_path: Path) -> 
             recorded_at="2026-12-18T12:00:00Z",
         )
         assert ver1.manifest["schema"] == "field.recorded-run.v1"
-        assert ver1.manifest["engine"]["build"] if "engine" in ver1.manifest else True
         assert ver1.manifest["payload"]["engine"]["build"] == "llama-b4800"
+        assert "\u2028" in ver1.manifest["payload"]["output"]["responses"][0]["display_text"]
         assert ver1.manifest["payload"]["model_card"]["weights"] == [
             {"bytes": 0, "sha256": "ab" * 32}
         ]
@@ -530,7 +610,81 @@ def test_runner_to_export_to_verify_matrix_and_clean_refusal(tmp_path: Path) -> 
         assert ver3.manifest["evaluation"]["aggregates"]["missed"] == 1
         assert verify(b_dir3 / "manifest.json").manifest_sha256 == ver3.manifest_sha256
 
-        # 4. M1 + M2: Leaked /private/var/folders/... path refused AND bundles_root stays empty!
+        # 4. M3 blocker: Two hard stops AFTER one completed lookup -> not_run exports & verifies!
+        scenario = "hard_stop_after_lookup"
+        run_hs = tmp_path / "run-hardstop-nr"
+        real_stream = LoopbackChatClient.stream_chat_completion
+
+        class _HardStopTurn2(BaseException):
+            pass
+
+        def _kill_on_turn2(
+            self: LoopbackChatClient,
+            *,
+            messages: list[dict[str, Any]],
+            **kw: Any,
+        ) -> Any:
+            if any(m.get("role") == "tool" for m in messages):
+                raise _HardStopTurn2("killed on turn 2 after completed step 1")
+            return real_stream(self, messages=messages, **kw)
+
+        monkeypatch.setattr(LoopbackChatClient, "stream_chat_completion", _kill_on_turn2)
+        for _ in range(2):
+            with pytest.raises(_HardStopTurn2):
+                run_model_replay(
+                    run_dir=run_hs,
+                    model_id="Qwen3-8B",
+                    endpoint_url=url,
+                    tickets=(t0,),
+                    dataset_manifest_sha256=manifest_sha,
+                )
+        monkeypatch.setattr(LoopbackChatClient, "stream_chat_completion", real_stream)
+        s_hs = run_model_replay(
+            run_dir=run_hs,
+            model_id="Qwen3-8B",
+            endpoint_url=url,
+            tickets=(t0,),
+            dataset_manifest_sha256=manifest_sha,
+        )
+        assert s_hs.status == "finished" and s_hs.failed_final_count == 1
+        b_hs, ver_hs = export_run_bundle(
+            run_dir=run_hs,
+            tickets_dir=TICKETS_DIR,
+            bundles_root=tmp_path / "b-hs",
+            recorded=False,
+        )
+        assert ver_hs.manifest["evaluation"]["aggregates"]["not_run"] == 300
+        assert verify(b_hs / "manifest.json").manifest_sha256 == ver_hs.manifest_sha256
+
+        # 5. Server fault (503) after lookup -> resume -> exports & verifies cleanly!
+        scenario = "fault_after_lookup"
+        fault_once = True
+        run_sf = tmp_path / "run-sf"
+        s_sf1 = run_model_replay(
+            run_dir=run_sf,
+            model_id="Qwen3-8B",
+            endpoint_url=url,
+            tickets=(t0,),
+            dataset_manifest_sha256=manifest_sha,
+        )
+        assert s_sf1.status == "server_fault"
+        s_sf2 = run_model_replay(
+            run_dir=run_sf,
+            model_id="Qwen3-8B",
+            endpoint_url=url,
+            tickets=(t0,),
+            dataset_manifest_sha256=manifest_sha,
+        )
+        assert s_sf2.status == "finished" and s_sf2.completed_count == 1
+        b_sf, ver_sf = export_run_bundle(
+            run_dir=run_sf,
+            tickets_dir=TICKETS_DIR,
+            bundles_root=tmp_path / "b-sf",
+            recorded=False,
+        )
+        assert verify(b_sf / "manifest.json").manifest_sha256 == ver_sf.manifest_sha256
+
+        # 6. M1 + M2: Backticked `/private/tmp/x.log` path refused AND bundles_root stays empty!
         scenario = "leak_private_path"
         run4 = tmp_path / "run-leak"
         run_model_replay(

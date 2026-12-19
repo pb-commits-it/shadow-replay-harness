@@ -225,8 +225,8 @@ def export_run_bundle(
     verify_store_against_journal(store, journal_state)
     raw_meta_bytes = meta_path.read_bytes()
     if (
-        journal_state.run_meta_sha256 is not None
-        and sha256_hex(raw_meta_bytes) != journal_state.run_meta_sha256
+        journal_state.run_meta_sha256 is None
+        or sha256_hex(raw_meta_bytes) != journal_state.run_meta_sha256
     ):
         raise ArtifactError("run_meta.json SHA-256 disagrees with journal run_opened entry")
     raw_meta = parse_strict_json(raw_meta_bytes.decode("utf-8"))
