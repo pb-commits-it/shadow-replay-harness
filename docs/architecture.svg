@@ -1,0 +1,183 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 790" width="1200" height="790" role="img" aria-labelledby="a10-t a10-d">
+<title id="a10-t">Project 10 shadow-replay-harness: build, record and publish</title>
+<desc id="a10-d">Three stages. Build, before the run: a public seed drives the ticket generator, which writes 400 synthetic tickets (100 for tuning, 300 held out); two independent labellers must agree; scorer controls check the scorer; the set, label, method and model-list hashes are published before the run. Record, inside a private boundary on one 12 GB RTX 5070: this repository's replay runner sends each ticket to a model server on loopback, one of three open-weights models at a time, serves tool calls from the synthetic backend and writes write-once records and a hash-chained journal; a run guard pauses and resumes at ticket boundaries; an allowlisted exporter is the only way out. Publish, static: one content-addressed replay bundle per model plus a comparison, checked by field-kit recorded verify, and served to the static viewer.</desc>
+<style>
+.bg{fill:#f3f3f0}
+.grid{stroke:rgba(21,26,24,.05);stroke-width:1}
+.lane{font:800 21px "Big Shoulders Display","Arial Narrow",sans-serif;fill:#151a18;letter-spacing:.02em}
+.lsub{font:400 10.5px "Martian Mono",ui-monospace,monospace;fill:#4a5550;letter-spacing:.02em}
+.box{fill:#fff;stroke:#151a18;stroke-width:2}
+.box2{fill:#f8f9f5;stroke:#151a18;stroke-width:1.5}
+.hold{fill:#f2c12e;stroke:#151a18;stroke-width:2}
+.green{fill:#1e4a3a;stroke:#151a18;stroke-width:2}
+.bh{font:800 17px "Big Shoulders Display","Arial Narrow",sans-serif;fill:#151a18;letter-spacing:.02em}
+.bhw{font:800 17px "Big Shoulders Display","Arial Narrow",sans-serif;fill:#ffffff;letter-spacing:.02em}
+.t{font:400 13px "Barlow",system-ui,sans-serif;fill:#151a18}
+.tw{font:400 13px "Barlow",system-ui,sans-serif;fill:#e4ece7}
+.m{font:400 10.5px "Martian Mono",ui-monospace,monospace;fill:#2b322f}
+.mw{font:400 10.5px "Martian Mono",ui-monospace,monospace;fill:#cfe0d6}
+.priv{fill:rgba(201,42,28,.035);stroke:#c92a1c;stroke-width:2;stroke-dasharray:9 6}
+.privl{font:500 10.5px "Martian Mono",ui-monospace,monospace;fill:#a12013;letter-spacing:.08em}
+.ar{fill:none;stroke:#151a18;stroke-width:1.8;marker-end:url(#h)}
+.ar2{fill:none;stroke:#151a18;stroke-width:1.8;marker-end:url(#h);marker-start:url(#hs)}
+.arg{fill:none;stroke:#1e4a3a;stroke-width:2.4;marker-end:url(#hg)}
+.n{fill:#fff;stroke:#151a18;stroke-width:2}
+.nt{font:600 12px "Martian Mono",ui-monospace,monospace;fill:#151a18}
+.cap{font:400 11px "Martian Mono",ui-monospace,monospace;fill:#4a5550}
+.tb{fill:#fff;stroke:#151a18;stroke-width:1.5}
+.tbk{font:500 8.5px "Martian Mono",ui-monospace,monospace;fill:#4a5550;letter-spacing:.1em}
+.tbv{font:600 12px "Barlow",system-ui,sans-serif;fill:#151a18}
+</style>
+<defs>
+<marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#151a18"/></marker>
+<marker id="hs" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10 0 L0 5 L10 10 Z" fill="#151a18"/></marker>
+<marker id="hg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#1e4a3a"/></marker>
+<pattern id="gp" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" class="grid" fill="none"/></pattern>
+</defs>
+<rect class="bg" width="1200" height="790"/>
+<rect fill="url(#gp)" width="1200" height="790"/>
+
+<circle class="n" cx="38" cy="36" r="14"/><text class="nt" x="38" y="40" text-anchor="middle">1</text>
+<text class="lane" x="62" y="43">BUILD · BEFORE THE RUN</text>
+<text class="lsub" x="24" y="68">deterministic · rebuilt in CI · no model</text>
+
+<rect class="box" x="24" y="84" width="340" height="66"/>
+<text class="bh" x="40" y="108">PUBLIC SEED</text>
+<text class="m" x="40" y="128">support-replay-v1 + support-replay.v1</text>
+<text class="m" x="40" y="142">SHA-256 counter stream</text>
+
+<path class="ar" d="M194 150 V172"/>
+<rect class="box" x="24" y="174" width="340" height="86"/>
+<text class="bh" x="40" y="198">TICKET GENERATOR</text>
+<text class="t" x="40" y="218">400 synthetic tickets, 9 categories</text>
+<text class="m" x="40" y="238">100 tuning · 300 held out</text>
+<text class="m" x="40" y="252">split by seed and template family</text>
+
+<path class="ar" d="M194 260 V282"/>
+<rect class="box" x="24" y="284" width="340" height="80"/>
+<text class="bh" x="40" y="308">TWO LABELLERS MUST AGREE</text>
+<text class="t" x="40" y="328">generator intent · independent policy</text>
+<text class="m" x="40" y="348">disagreement: rejected and counted</text>
+
+<path class="ar" d="M194 364 V386"/>
+<rect class="box" x="24" y="388" width="340" height="80"/>
+<text class="bh" x="40" y="412">SCORER CONTROLS</text>
+<text class="t" x="40" y="432">always hand off · always grant · do nothing</text>
+<text class="m" x="40" y="452">each must score exactly as predicted</text>
+
+<path class="ar" d="M194 468 V490"/>
+<rect class="hold" x="24" y="492" width="340" height="80"/>
+<text class="bh" x="40" y="516">COMMITMENTS PUBLISHED</text>
+<text class="t" x="40" y="536">set, labels, method, model list: SHA-256</text>
+<text class="m" x="40" y="556">fixed before the agent sees a ticket</text>
+
+<circle class="n" cx="414" cy="36" r="14"/><text class="nt" x="414" y="40" text-anchor="middle">2</text>
+<text class="lane" x="438" y="43">RECORD · ONE 12 GB RTX 5070</text>
+<text class="lsub" x="400" y="68">offline · loopback only · pauses and resumes</text>
+
+<rect class="priv" x="392" y="80" width="416" height="534"/>
+<text class="privl" x="408" y="602">PRIVATE · NOTHING INSIDE IS PUBLISHED</text>
+
+<rect class="box" x="408" y="96" width="384" height="96"/>
+<text class="bh" x="424" y="120">REPLAY RUNNER · THIS REPO</text>
+<text class="t" x="424" y="140">OpenAI-compatible client · write-once records</text>
+<text class="m" x="424" y="160">hash-chained journal · pause and resume</text>
+<text class="m" x="424" y="176">three models, one at a time, same prompts</text>
+
+<path class="ar2" d="M504 194 V226"/>
+<text class="m" x="512" y="214">tool calls</text>
+<path class="ar2" d="M696 194 V226"/>
+<text class="m" x="704" y="214">/v1/chat</text>
+
+<rect class="box" x="408" y="228" width="184" height="118"/>
+<text class="bh" x="422" y="252">SYNTHETIC BACKEND</text>
+<text class="m" x="422" y="268">deterministic per ticket</text>
+<text class="t" x="422" y="290">tickets in, labels hidden</text>
+<text class="t" x="422" y="308">tool results per ticket</text>
+<text class="t" x="422" y="326">scorer + score sidecar</text>
+
+<rect class="box" x="608" y="228" width="184" height="118"/>
+<text class="bh" x="622" y="252">MODEL SERVER</text>
+<text class="m" x="622" y="268">127.0.0.1 only</text>
+<text class="t" x="622" y="290">llama-server, 4-bit</text>
+<text class="t" x="622" y="308">three open-weights models</text>
+<text class="t" x="622" y="326">greedy decoding</text>
+
+<path class="ar" d="M600 346 V376"/>
+<rect class="box2" x="408" y="378" width="384" height="74"/>
+<text class="bh" x="424" y="402">PRIVATE RUN DIRECTORY</text>
+<text class="t" x="424" y="422">write-once records, raw bodies, journal</text>
+<text class="m" x="424" y="440">server logs and host paths: never exported</text>
+
+<rect class="box2" x="408" y="466" width="384" height="52"/>
+<text class="bh" x="424" y="489">RUN GUARD</text>
+<text class="m" x="424" y="507">pauses at a ticket boundary · resumes later</text>
+
+<rect class="box" x="408" y="532" width="384" height="56"/>
+<text class="bh" x="424" y="556">EXPORTER · ALLOWLIST</text>
+<text class="m" x="424" y="574">the only way out: approved bytes + scores</text>
+
+<path class="ar" d="M784 452 H800 V546 H794"/>
+<path class="ar" d="M364 217 H384 V287 H406"/>
+
+<circle class="n" cx="854" cy="36" r="14"/><text class="nt" x="854" y="40" text-anchor="middle">3</text>
+<text class="lane" x="878" y="43">PUBLISH · STATIC</text>
+<text class="lsub" x="840" y="68">no daemon · no API · no model call</text>
+
+<rect class="green" x="840" y="84" width="336" height="128"/>
+<text class="bhw" x="856" y="108">REPLAY BUNDLES · ONE PER MODEL</text>
+<text class="mw" x="856" y="128">bundles/&lt;manifest-sha256&gt;/</text>
+<text class="tw" x="856" y="150">field.recorded-run.v1 + llm.chat.v1</text>
+<text class="tw" x="856" y="168">tickets · labels · traces · bodies</text>
+<text class="tw" x="856" y="186">scores · method · report · release</text>
+<text class="mw" x="856" y="204">plus a comparison of the three models</text>
+
+<path class="arg" d="M792 572 H822 V148 H838"/>
+
+<path class="ar" d="M1008 212 V240"/>
+<rect class="box" x="840" y="242" width="336" height="96"/>
+<text class="bh" x="856" y="266">FIELD-KIT RECORDED VERIFY</text>
+<text class="t" x="856" y="286">re-derives each outcome from its trace</text>
+<text class="t" x="856" y="304">recomputes rates, intervals, comparison</text>
+<text class="m" x="856" y="326">CI and anyone · no model · no GPU</text>
+
+<path class="ar" d="M1008 338 V366"/>
+<rect class="box" x="840" y="368" width="336" height="100"/>
+<text class="bh" x="856" y="392">STATIC VIEWER · NGINX</text>
+<text class="m" x="856" y="410">/support/shadow-replay-harness/</text>
+<text class="t" x="856" y="430">report · tickets · trace · method</text>
+<text class="m" x="856" y="452">TypeScript · Preact · Vite</text>
+
+<path class="ar" d="M924 468 V496"/>
+<path class="ar" d="M1092 468 V496"/>
+<rect class="box2" x="840" y="498" width="162" height="90"/>
+<text class="bh" x="852" y="522">DOWNSTREAM READERS</text>
+<text class="t" x="852" y="542">read bundles by</text>
+<text class="t" x="852" y="560">pinned SHA-256 URL</text>
+<text class="m" x="852" y="578">each has a fallback</text>
+<rect class="box2" x="1014" y="498" width="162" height="90"/>
+<text class="bh" x="1026" y="522">CASE STUDY</text>
+<text class="t" x="1026" y="542">copies numbers</text>
+<text class="t" x="1026" y="560">from bundle SHA</text>
+<text class="m" x="1026" y="578">never retyped</text>
+
+<path class="ar" d="M364 532 H380 V640 H1190 V290 H1180" stroke-dasharray="5 4"/>
+<text class="cap" x="420" y="633">commitments are copied into every bundle's method/ and checked by verify</text>
+
+<line x1="24" y1="668" x2="1176" y2="668" stroke="#151a18" stroke-width="2"/>
+<rect class="hold" x="24" y="690" width="16" height="16"/><text class="cap" x="48" y="702">fixed and published before the run</text>
+<rect class="green" x="300" y="690" width="16" height="16"/><text class="cap" x="324" y="702">public and static</text>
+<rect class="priv" x="476" y="690" width="16" height="16"/><text class="cap" x="500" y="702">private boundary</text>
+<text class="cap" x="24" y="740">Target hardware: one 12 GB RTX 5070. The public host serves static files only; it never calls a model.</text>
+<text class="cap" x="24" y="758">Synthetic data · fictional client · every number recomputed from the bundles.</text>
+
+<rect class="tb" x="852" y="684" width="324" height="84"/>
+<line x1="852" y1="712" x2="1176" y2="712" stroke="#151a18" stroke-width="1.5"/>
+<line x1="852" y1="740" x2="1176" y2="740" stroke="#151a18" stroke-width="1.5"/>
+<line x1="1014" y1="712" x2="1014" y2="768" stroke="#151a18" stroke-width="1.5"/>
+<text class="tbk" x="862" y="696">PROJECT</text><text class="tbv" x="862" y="708">10 · shadow-replay-harness</text>
+<text class="tbk" x="862" y="724">SHEET</text><text class="tbv" x="862" y="736">Architecture</text>
+<text class="tbk" x="1024" y="724">REV</text><text class="tbv" x="1024" y="736">C</text>
+<text class="tbk" x="862" y="752">CLIENT</text><text class="tbv" x="862" y="764">Cotter &amp; Key · demo</text>
+<text class="tbk" x="1024" y="752">STATUS</text><text class="tbv" x="1024" y="764">Replay pending</text>
+</svg>
