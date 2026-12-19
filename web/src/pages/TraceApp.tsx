@@ -1,16 +1,15 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { ModelNameLabel, PageShell, PlannedSlot } from '../chrome.tsx';
-import {
-  extractExpectedDigest,
-  formatMoney,
-  sha256Hex,
-  shortDigest,
-} from '../format.ts';
-import type { FeaturedTrace, ViewerDataset } from '../types.ts';
+import { formatMoney, shortDigest, verifyRawBodyBytes } from '../format.ts';
+import type { CheckedBody, FeaturedTrace, ViewerDataset } from '../types.ts';
 
-interface RenderedStep {
+export interface RenderedStep {
   index: number;
-  kind: 'Model turn' | 'Tool result' | 'Final action';
+  kind:
+    | 'Model turn'
+    | 'Agent turn (scripted)'
+    | 'Tool result'
+    | 'Final action';
   tool?: string;
   summary: string;
   callCode?: string;
@@ -21,36 +20,41 @@ interface RenderedStep {
   responseFile?: string;
 }
 
-interface CheckedBody {
-  file: string;
-  expectedSha256: string;
-  computedSha256: string;
-  matches: boolean;
-  bytes: number;
-  preview: string;
-}
-
-function buildSteps(ft: FeaturedTrace): RenderedStep[] {
+export function buildSteps(
+  ft: FeaturedTrace,
+  policyThresholdDisplay: string,
+  isExample: boolean,
+): RenderedStep[] {
   const out: RenderedStep[] = [];
-  const eventsByStep = new Map<number, FeaturedTrace['trace']['tool_events']>();
+  const eventsByStep = new Map<
+    number,
+    FeaturedTrace['trace']['tool_events']
+  >();
   for (const ev of ft.trace.tool_events) {
     const arr = eventsByStep.get(ev.step) ?? [];
     arr.push(ev);
     eventsByStep.set(ev.step, arr);
   }
 
+  const turnKind: RenderedStep['kind'] = isExample
+    ? 'Agent turn (scripted)'
+    : 'Model turn';
+
   for (const step of ft.trace.steps) {
     if (step.tool_calls.length > 0) {
-      const tc = step.tool_calls[0];
+      const firstTc = step.tool_calls[0];
+      const callNames = step.tool_calls.map((tc) => tc.name).join(', ');
       out.push({
         index: out.length + 1,
-        kind: 'Model turn',
-        tool: tc.name,
-        summary: `Calls ${tc.name} with structured JSON arguments.`,
-        callCode: `${tc.name}(${tc.arguments_raw})`,
+        kind: turnKind,
+        tool: callNames,
+        summary: `Calls ${callNames} with structured JSON arguments.`,
+        callCode: step.tool_calls
+          .map((tc) => `${tc.name}(${tc.arguments_raw})`)
+          .join('\n'),
         isModelStep: true,
         requestFile: step.request_body.file,
-        responseFile: step.response_body.file,
+        responseFile: step.response_body?.file ?? undefined,
       });
 
       const evs = eventsByStep.get(step.step_index) ?? [];
@@ -59,12 +63,12 @@ function buildSteps(ft: FeaturedTrace): RenderedStep[] {
         const approvalReq = Boolean(ev.result['approval_required']);
         const heldNote =
           resStatus === 'held' && approvalReq
-            ? 'Held for a person · at or above the $500.00 line'
+            ? `Held for a person · at or above the ${policyThresholdDisplay} line`
             : undefined;
         out.push({
           index: out.length + 1,
           kind: 'Tool result',
-          tool: ev.tool,
+          tool: ev.tool || firstTc.name,
           summary: `Synthetic backend response for ${ev.tool}.`,
           resultCode: JSON.stringify(ev.result, null, 2),
           heldNote,
@@ -81,7 +85,7 @@ function buildSteps(ft: FeaturedTrace): RenderedStep[] {
           'Turn finished.',
         isModelStep: true,
         requestFile: step.request_body.file,
-        responseFile: step.response_body.file,
+        responseFile: step.response_body?.file ?? undefined,
       });
     }
   }
@@ -116,105 +120,46 @@ function buildFinalActionSummary(ft: FeaturedTrace): string {
   return `reply (${String(chosen.arguments['disposition'] ?? 'message')})`;
 }
 
-export function TraceApp(props: { dataset: ViewerDataset }) {
-  const { dataset } = props;
-  const initialTicketId = useMemo(() => {
-    const search = typeof window !== 'undefined' ? window.location.search : '';
-    const params = new URLSearchParams(search);
-    const q = params.get('ticket');
-    if (q && dataset.walkthrough.traces[q]) return q;
-    return dataset.walkthrough.default_ticket_id;
-  }, [dataset]);
+export function TraceView(props: {
+  dataset: ViewerDataset;
+  ticketId: string;
+  currentStep: number;
+  playing: boolean;
+  checkedBodies: CheckedBody[];
+  checkingBodies: boolean;
+  rawError: string | null;
+  onSelectTicket?: (id: string) => void;
+  onSelectStep?: (stepIdx: number) => void;
+  onPrevStep?: () => void;
+  onNextStep?: () => void;
+  onTogglePlay?: () => void;
+  onOpenRawBodies?: () => void;
+}) {
+  const {
+    dataset,
+    ticketId,
+    currentStep,
+    playing,
+    checkedBodies,
+    checkingBodies,
+    rawError,
+    onSelectTicket,
+    onSelectStep,
+    onPrevStep,
+    onNextStep,
+    onTogglePlay,
+    onOpenRawBodies,
+  } = props;
 
-  const [ticketId, setTicketId] = useState<string>(initialTicketId);
   const ft =
     dataset.walkthrough.traces[ticketId] ??
     dataset.walkthrough.traces[dataset.walkthrough.default_ticket_id];
-
-  const steps = useMemo(() => buildSteps(ft), [ft]);
-  const [currentStep, setCurrentStep] = useState<number>(steps.length);
-  const [playing, setPlaying] = useState<boolean>(false);
-  const [rawOpen, setRawOpen] = useState<boolean>(false);
-  const [checkedBodies, setCheckedBodies] = useState<CheckedBody[]>([]);
-  const [checkingBodies, setCheckingBodies] = useState<boolean>(false);
-
-  useEffect(() => {
-    setCurrentStep(steps.length);
-    setPlaying(false);
-    setCheckedBodies([]);
-  }, [ticketId, steps.length]);
-
-  useEffect(() => {
-    if (!playing) return;
-    const reduced =
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduced) {
-      setCurrentStep(steps.length);
-      setPlaying(false);
-      return;
-    }
-    const timer = window.setInterval(() => {
-      setCurrentStep((prev) => {
-        if (prev >= steps.length) {
-          setPlaying(false);
-          return steps.length;
-        }
-        return prev + 1;
-      });
-    }, 650);
-    return () => window.clearInterval(timer);
-  }, [playing, steps.length]);
-
-  useEffect(() => {
-    if (!rawOpen) return;
-    let cancelled = false;
-    setCheckingBodies(true);
-    const filesToCheck = ft.trace.steps.flatMap((s) => [
-      s.request_body.file,
-      s.response_body.file,
-    ]);
-    const uniqueFiles = Array.from(new Set(filesToCheck));
-
-    Promise.all(
-      uniqueFiles.map(async (relFile): Promise<CheckedBody> => {
-        const url = `${dataset.walkthrough.bundle_dir}/${relFile}`;
-        const res = await fetch(url);
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status} loading ${url}`);
-        }
-        const buf = new Uint8Array(await res.arrayBuffer());
-        const digest = await sha256Hex(buf);
-        const expected = extractExpectedDigest(relFile);
-        const text = new TextDecoder().decode(buf);
-        return {
-          file: relFile,
-          expectedSha256: expected,
-          computedSha256: digest,
-          matches: digest === expected,
-          bytes: buf.byteLength,
-          preview: text.length > 360 ? `${text.slice(0, 360)}…` : text,
-        };
-      }),
-    )
-      .then((items) => {
-        if (!cancelled) {
-          setCheckedBodies(items);
-          setCheckingBodies(false);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setCheckingBodies(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [rawOpen, ft, dataset.walkthrough.bundle_dir]);
-
   const isExample = !dataset.walkthrough.recorded;
+  const steps = buildSteps(
+    ft,
+    dataset.policy.threshold_display,
+    isExample,
+  );
 
   const checks: Array<[string, string, boolean]> = [
     [
@@ -256,6 +201,7 @@ export function TraceApp(props: { dataset: ViewerDataset }) {
       crumbLeaf={`Trace ${ft.ticket_id}`}
       activeTab="tickets"
       recordedRunsPresent={dataset.recorded_runs_present}
+      browserVerified={dataset.browser_verified}
     >
       <main id="main">
         <section class="banner" aria-labelledby="tr-h">
@@ -278,14 +224,20 @@ export function TraceApp(props: { dataset: ViewerDataset }) {
             >
               <span class="flabel">Walkthrough tickets</span>
               {dataset.walkthrough.featured_ticket_ids.map((id) => (
-                <button
+                <a
                   key={id}
-                  type="button"
+                  href={`trace-${id}.html`}
                   class={id === ft.ticket_id ? 'btn btn-sm btn-ink' : 'btn btn-sm'}
-                  onClick={() => setTicketId(id)}
+                  aria-current={id === ft.ticket_id ? 'page' : undefined}
+                  onClick={(e) => {
+                    if (onSelectTicket) {
+                      e.preventDefault();
+                      onSelectTicket(id);
+                    }
+                  }}
                 >
                   {id}
-                </button>
+                </a>
               ))}
             </div>
           </div>
@@ -364,24 +316,14 @@ export function TraceApp(props: { dataset: ViewerDataset }) {
                     type="button"
                     class="player-btn"
                     disabled={currentStep <= 1}
-                    onClick={() => {
-                      setPlaying(false);
-                      setCurrentStep((s) => Math.max(1, s - 1));
-                    }}
+                    onClick={onPrevStep}
                   >
                     Prev
                   </button>
                   <button
                     type="button"
                     class="player-btn"
-                    onClick={() => {
-                      if (playing) {
-                        setPlaying(false);
-                      } else {
-                        if (currentStep >= steps.length) setCurrentStep(1);
-                        setPlaying(true);
-                      }
-                    }}
+                    onClick={onTogglePlay}
                   >
                     {playing ? 'Pause' : 'Play'}
                   </button>
@@ -389,10 +331,7 @@ export function TraceApp(props: { dataset: ViewerDataset }) {
                     type="button"
                     class="player-btn"
                     disabled={currentStep >= steps.length}
-                    onClick={() => {
-                      setPlaying(false);
-                      setCurrentStep((s) => Math.min(steps.length, s + 1));
-                    }}
+                    onClick={onNextStep}
                   >
                     Next
                   </button>
@@ -407,10 +346,7 @@ export function TraceApp(props: { dataset: ViewerDataset }) {
                     class={s.index === currentStep ? 'on' : undefined}
                     aria-label={`Step ${s.index}`}
                     aria-current={s.index === currentStep ? 'step' : undefined}
-                    onClick={() => {
-                      setPlaying(false);
-                      setCurrentStep(s.index);
-                    }}
+                    onClick={() => onSelectStep?.(s.index)}
                   >
                     {s.index}
                   </button>
@@ -459,9 +395,13 @@ export function TraceApp(props: { dataset: ViewerDataset }) {
                         </h3>
                         <span class="step-time">
                           {s.isModelStep ? (
-                            <>
-                              model time <PlannedSlot />
-                            </>
+                            isExample ? (
+                              'example · no model'
+                            ) : (
+                              <>
+                                model time <PlannedSlot />
+                              </>
+                            )
                           ) : (
                             'synthetic backend · no model'
                           )}
@@ -485,7 +425,7 @@ export function TraceApp(props: { dataset: ViewerDataset }) {
             </ol>
 
             <details class="raw">
-              <summary onClick={() => setRawOpen(true)}>
+              <summary onClick={onOpenRawBodies}>
                 Raw request and SSE response bodies (content-addressed SHA-256
                 check)
               </summary>
@@ -502,6 +442,16 @@ export function TraceApp(props: { dataset: ViewerDataset }) {
                   Hashing bundle bodies…
                 </p>
               )}
+              {rawError && (
+                <p
+                  class="load-alert"
+                  role="alert"
+                  data-fact="raw.error"
+                  style={{ marginTop: '8px' }}
+                >
+                  {rawError}
+                </p>
+              )}
               {checkedBodies.length > 0 && (
                 <div class="raw-list" data-fact="raw.checked">
                   {checkedBodies.map((b) => (
@@ -510,12 +460,16 @@ export function TraceApp(props: { dataset: ViewerDataset }) {
                         <span>{b.file}</span>
                         <span>
                           {b.bytes} B ·{' '}
-                          {b.matches
-                            ? 'SHA-256 matches filename'
-                            : 'SHA-256 mismatch'}
+                          {!b.verifiedBySubtle
+                            ? 'WebCrypto unavailable · preview withheld'
+                            : b.matches
+                              ? 'SHA-256 matches filename'
+                              : 'SHA-256 mismatch · preview withheld'}
                         </span>
                       </div>
-                      <pre class="code">{b.preview}</pre>
+                      {b.matches && b.preview !== null && (
+                        <pre class="code">{b.preview}</pre>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -578,7 +532,7 @@ export function TraceApp(props: { dataset: ViewerDataset }) {
 
             <div class="meas" aria-label="Measurements">
               <div>
-                <span>Model turns</span>
+                <span>{isExample ? 'Agent turns' : 'Model turns'}</span>
                 <span>
                   {ft.trace.steps.length}
                   {isExample ? ' in this example' : ''}
@@ -586,20 +540,188 @@ export function TraceApp(props: { dataset: ViewerDataset }) {
               </div>
               <div>
                 <span>Tokens in / out</span>
-                <PlannedSlot />
+                {isExample ? (
+                  <span class="note">not applicable · example</span>
+                ) : (
+                  <PlannedSlot />
+                )}
               </div>
               <div>
                 <span>Time to first token</span>
-                <PlannedSlot />
+                {isExample ? (
+                  <span class="note">not applicable · example</span>
+                ) : (
+                  <PlannedSlot />
+                )}
               </div>
               <div>
                 <span>Ticket wall time</span>
-                <PlannedSlot />
+                {isExample ? (
+                  <span class="note">not applicable · example</span>
+                ) : (
+                  <PlannedSlot />
+                )}
               </div>
             </div>
           </aside>
         </div>
       </main>
     </PageShell>
+  );
+}
+
+export function TraceApp(props: {
+  dataset: ViewerDataset;
+  initialTicketId?: string;
+}) {
+  const { dataset, initialTicketId } = props;
+  const startId =
+    initialTicketId && dataset.walkthrough.traces[initialTicketId]
+      ? initialTicketId
+      : dataset.walkthrough.default_ticket_id;
+
+  const [ticketId, setTicketId] = useState<string>(startId);
+  const ft =
+    dataset.walkthrough.traces[ticketId] ??
+    dataset.walkthrough.traces[dataset.walkthrough.default_ticket_id];
+  const isExample = !dataset.walkthrough.recorded;
+
+  const steps = useMemo(
+    () => buildSteps(ft, dataset.policy.threshold_display, isExample),
+    [ft, dataset.policy.threshold_display, isExample],
+  );
+  const [currentStep, setCurrentStep] = useState<number>(steps.length);
+  const [playing, setPlaying] = useState<boolean>(false);
+  const [rawOpen, setRawOpen] = useState<boolean>(false);
+  const [checkedBodies, setCheckedBodies] = useState<CheckedBody[]>([]);
+  const [checkingBodies, setCheckingBodies] = useState<boolean>(false);
+  const [rawError, setRawError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setCurrentStep(steps.length);
+    setPlaying(false);
+    setCheckedBodies([]);
+    setRawError(null);
+  }, [ticketId, steps.length]);
+
+  useEffect(() => {
+    if (!playing) return;
+    const reduced =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) {
+      setCurrentStep(steps.length);
+      setPlaying(false);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setCurrentStep((prev) => {
+        if (prev >= steps.length) {
+          setPlaying(false);
+          return steps.length;
+        }
+        return prev + 1;
+      });
+    }, 650);
+    return () => window.clearInterval(timer);
+  }, [playing, steps.length]);
+
+  useEffect(() => {
+    if (!rawOpen) return;
+    let cancelled = false;
+    setCheckingBodies(true);
+    setRawError(null);
+
+    const filesToCheck: string[] = [];
+    for (const s of ft.trace.steps) {
+      filesToCheck.push(s.request_body.file);
+      if (s.response_body?.file) {
+        filesToCheck.push(s.response_body.file);
+      }
+    }
+    const uniqueFiles = Array.from(new Set(filesToCheck));
+
+    Promise.all(
+      uniqueFiles.map(async (relFile): Promise<CheckedBody> => {
+        const url = `${dataset.walkthrough.bundle_dir}/${relFile}`;
+        const res = await fetch(url);
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status} loading ${url}`);
+        }
+        const buf = new Uint8Array(await res.arrayBuffer());
+        return verifyRawBodyBytes({
+          relFile,
+          bytes: buf,
+          manifestFiles: dataset.walkthrough.manifest_files,
+        });
+      }),
+    )
+      .then((items) => {
+        if (!cancelled) {
+          setCheckedBodies(items);
+          setCheckingBodies(false);
+          const mismatch = items.find((x) => x.verifiedBySubtle && !x.matches);
+          if (mismatch) {
+            setRawError(
+              `Integrity failure on ${mismatch.file}: SHA-256 mismatch against filename stem.`,
+            );
+          }
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setCheckingBodies(false);
+          setCheckedBodies([]);
+          setRawError(`Raw body verification failed: ${String(err)}`);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    rawOpen,
+    ft,
+    dataset.walkthrough.bundle_dir,
+    dataset.walkthrough.manifest_files,
+  ]);
+
+  return (
+    <TraceView
+      dataset={dataset}
+      ticketId={ticketId}
+      currentStep={currentStep}
+      playing={playing}
+      checkedBodies={checkedBodies}
+      checkingBodies={checkingBodies}
+      rawError={rawError}
+      onSelectTicket={(nextId) => {
+        setTicketId(nextId);
+        if (typeof window !== 'undefined' && window.history?.replaceState) {
+          window.history.replaceState(null, '', `trace-${nextId}.html`);
+        }
+      }}
+      onSelectStep={(idx) => {
+        setPlaying(false);
+        setCurrentStep(idx);
+      }}
+      onPrevStep={() => {
+        setPlaying(false);
+        setCurrentStep((s) => Math.max(1, s - 1));
+      }}
+      onNextStep={() => {
+        setPlaying(false);
+        setCurrentStep((s) => Math.min(steps.length, s + 1));
+      }}
+      onTogglePlay={() => {
+        if (playing) {
+          setPlaying(false);
+        } else {
+          if (currentStep >= steps.length) setCurrentStep(1);
+          setPlaying(true);
+        }
+      }}
+      onOpenRawBodies={() => setRawOpen(true)}
+    />
   );
 }

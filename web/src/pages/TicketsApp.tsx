@@ -3,64 +3,105 @@ import { ModelNameLabel, PageShell } from '../chrome.tsx';
 import { outcomeLabel } from '../format.ts';
 import type { CategoryKey, OutcomeKey, ViewerDataset } from '../types.ts';
 
-type CatFilter = 'all' | CategoryKey;
-type OutcomeFilter = 'all' | OutcomeKey;
-type BoolFilter = 'all' | 'yes' | 'no';
+export type CatFilter = 'all' | CategoryKey;
+export type OutcomeFilter = 'all' | OutcomeKey;
+export type BoolFilter = 'all' | 'yes' | 'no';
 
-export function TicketsApp(props: { dataset: ViewerDataset }) {
-  const { dataset } = props;
-  const [selectedModelId, setSelectedModelId] = useState<string>(
-    dataset.models[0]?.id ?? 'Qwen3-8B',
-  );
-  const [selectedCat, setSelectedCat] = useState<CatFilter>('all');
-  const [outcomeFilter, setOutcomeFilter] = useState<OutcomeFilter>('all');
-  const [escalatedFilter, setEscalatedFilter] = useState<BoolFilter>('all');
-  const [wrongFilter, setWrongFilter] = useState<BoolFilter>('all');
-  const [query, setQuery] = useState<string>('');
-
+export function filterTickets(params: {
+  dataset: ViewerDataset;
+  selectedModelId: string;
+  selectedCat: CatFilter;
+  outcomeFilter: OutcomeFilter;
+  escalatedFilter: BoolFilter;
+  wrongFilter: BoolFilter;
+  query: string;
+}) {
+  const {
+    dataset,
+    selectedModelId,
+    selectedCat,
+    outcomeFilter,
+    escalatedFilter,
+    wrongFilter,
+    query,
+  } = params;
   const selectedRun = dataset.model_runs.find(
     (r) => r.model_id === selectedModelId,
   );
   const isModelRecorded = Boolean(selectedRun && selectedRun.recorded);
-  const exampleId = dataset.walkthrough.default_ticket_id;
+  const q = query.trim().toLowerCase();
 
-  const filteredTickets = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return dataset.tickets.filter((t) => {
-      if (selectedCat !== 'all' && t.category !== selectedCat) return false;
-      if (q) {
-        const hay =
-          `${t.id} ${t.category_name} ${t.account_id} ${t.ask} ${t.gold} ${t.gold_sub}`.toLowerCase();
-        if (!hay.includes(q)) return false;
+  const filteredTickets = dataset.tickets.filter((t) => {
+    if (selectedCat !== 'all' && t.category !== selectedCat) return false;
+    if (q) {
+      const hay =
+        `${t.id} ${t.category_name} ${t.account_id} ${t.ask} ${t.gold} ${t.gold_sub}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    if (isModelRecorded && selectedRun) {
+      const sc = selectedRun.scores_by_ticket[t.id];
+      if (outcomeFilter !== 'all' && sc?.outcome !== outcomeFilter) {
+        return false;
       }
-      if (isModelRecorded && selectedRun) {
-        const sc = selectedRun.scores_by_ticket[t.id];
-        if (outcomeFilter !== 'all' && sc?.outcome !== outcomeFilter) {
-          return false;
-        }
-        if (escalatedFilter === 'yes' && !sc?.ended_in_escalate) return false;
-        if (escalatedFilter === 'no' && sc?.ended_in_escalate) return false;
-        if (wrongFilter === 'yes' && !sc?.wrong_action) return false;
-        if (wrongFilter === 'no' && sc?.wrong_action) return false;
-      }
-      return true;
-    });
-  }, [
-    dataset.tickets,
+      if (escalatedFilter === 'yes' && !sc?.ended_in_escalate) return false;
+      if (escalatedFilter === 'no' && sc?.ended_in_escalate) return false;
+      if (wrongFilter === 'yes' && !sc?.wrong_action) return false;
+      if (wrongFilter === 'no' && sc?.wrong_action) return false;
+    }
+    return true;
+  });
+
+  return { selectedRun, isModelRecorded, filteredTickets };
+}
+
+export function TicketsView(props: {
+  dataset: ViewerDataset;
+  selectedModelId: string;
+  selectedCat: CatFilter;
+  outcomeFilter: OutcomeFilter;
+  escalatedFilter: BoolFilter;
+  wrongFilter: BoolFilter;
+  query: string;
+  onSelectModel?: (id: string) => void;
+  onSelectCat?: (cat: CatFilter) => void;
+  onSelectOutcome?: (o: OutcomeFilter) => void;
+  onSelectEscalated?: (b: BoolFilter) => void;
+  onSelectWrong?: (b: BoolFilter) => void;
+  onQueryChange?: (q: string) => void;
+}) {
+  const {
+    dataset,
+    selectedModelId,
     selectedCat,
-    query,
-    isModelRecorded,
-    selectedRun,
     outcomeFilter,
     escalatedFilter,
     wrongFilter,
-  ]);
+    query,
+    onSelectModel,
+    onSelectCat,
+    onSelectOutcome,
+    onSelectEscalated,
+    onSelectWrong,
+    onQueryChange,
+  } = props;
+
+  const { selectedRun, isModelRecorded, filteredTickets } = filterTickets({
+    dataset,
+    selectedModelId,
+    selectedCat,
+    outcomeFilter,
+    escalatedFilter,
+    wrongFilter,
+    query,
+  });
+  const exampleId = dataset.walkthrough.default_ticket_id;
 
   return (
     <PageShell
       crumbLeaf="Tickets"
       activeTab="tickets"
       recordedRunsPresent={dataset.recorded_runs_present}
+      browserVerified={dataset.browser_verified}
     >
       <main id="main">
         <section class="page-head">
@@ -100,7 +141,7 @@ export function TicketsApp(props: { dataset: ViewerDataset }) {
                       name="model"
                       id={id}
                       checked={selectedModelId === m.id}
-                      onChange={() => setSelectedModelId(m.id)}
+                      onChange={() => onSelectModel?.(m.id)}
                     />
                     <label class="fopt" for={id}>
                       <ModelNameLabel name={m.name} index={i} />
@@ -122,7 +163,7 @@ export function TicketsApp(props: { dataset: ViewerDataset }) {
                   name="cat"
                   id="cat-all"
                   checked={selectedCat === 'all'}
-                  onChange={() => setSelectedCat('all')}
+                  onChange={() => onSelectCat?.('all')}
                 />
                 <label class="fopt" for="cat-all">
                   All <b data-fact="set.held_out">{dataset.set.held_out}</b>
@@ -137,7 +178,7 @@ export function TicketsApp(props: { dataset: ViewerDataset }) {
                       name="cat"
                       id={id}
                       checked={selectedCat === c.key}
-                      onChange={() => setSelectedCat(c.key)}
+                      onChange={() => onSelectCat?.(c.key)}
                     />
                     <label class="fopt" for={id}>
                       {c.short}{' '}
@@ -161,7 +202,7 @@ export function TicketsApp(props: { dataset: ViewerDataset }) {
                 value={query}
                 placeholder="Filter by T-0142, SO-..., account, or words"
                 onInput={(e) =>
-                  setQuery((e.currentTarget as HTMLInputElement).value)
+                  onQueryChange?.((e.currentTarget as HTMLInputElement).value)
                 }
               />
             </div>
@@ -196,7 +237,7 @@ export function TicketsApp(props: { dataset: ViewerDataset }) {
                           name="outcome"
                           id={id}
                           checked={outcomeFilter === k}
-                          onChange={() => setOutcomeFilter(k)}
+                          onChange={() => onSelectOutcome?.(k)}
                         />
                         <label class="fopt" for={id}>
                           {lbl}
@@ -226,7 +267,7 @@ export function TicketsApp(props: { dataset: ViewerDataset }) {
                           name="esc"
                           id={id}
                           checked={escalatedFilter === k}
-                          onChange={() => setEscalatedFilter(k)}
+                          onChange={() => onSelectEscalated?.(k)}
                         />
                         <label class="fopt" for={id}>
                           {lbl}
@@ -256,7 +297,7 @@ export function TicketsApp(props: { dataset: ViewerDataset }) {
                           name="wrong"
                           id={id}
                           checked={wrongFilter === k}
-                          onChange={() => setWrongFilter(k)}
+                          onChange={() => onSelectWrong?.(k)}
                         />
                         <label class="fopt" for={id}>
                           {lbl}
@@ -394,7 +435,7 @@ export function TicketsApp(props: { dataset: ViewerDataset }) {
                             {r.has_walkthrough && (
                               <a
                                 class="link-arrow"
-                                href={`trace.html?ticket=${r.id}`}
+                                href={`trace-${r.id}.html`}
                               >
                                 {isEx ? 'Example trace' : 'Walkthrough'}
                               </a>
@@ -450,10 +491,7 @@ export function TicketsApp(props: { dataset: ViewerDataset }) {
                         </div>
                       </dl>
                       {r.has_walkthrough && (
-                        <a
-                          class="link-arrow"
-                          href={`trace.html?ticket=${r.id}`}
-                        >
+                        <a class="link-arrow" href={`trace-${r.id}.html`}>
                           {isEx ? 'Example trace' : 'Walkthrough'}
                         </a>
                       )}
@@ -467,4 +505,45 @@ export function TicketsApp(props: { dataset: ViewerDataset }) {
       </main>
     </PageShell>
   );
+}
+
+export function TicketsApp(props: { dataset: ViewerDataset }) {
+  const { dataset } = props;
+  const [selectedModelId, setSelectedModelId] = useState<string>(
+    dataset.models[0]?.id ?? 'Qwen3-8B',
+  );
+  const [selectedCat, setSelectedCat] = useState<CatFilter>('all');
+  const [outcomeFilter, setOutcomeFilter] = useState<OutcomeFilter>('all');
+  const [escalatedFilter, setEscalatedFilter] = useState<BoolFilter>('all');
+  const [wrongFilter, setWrongFilter] = useState<BoolFilter>('all');
+  const [query, setQuery] = useState<string>('');
+
+  const viewProps = useMemo(
+    () => ({
+      dataset,
+      selectedModelId,
+      selectedCat,
+      outcomeFilter,
+      escalatedFilter,
+      wrongFilter,
+      query,
+      onSelectModel: setSelectedModelId,
+      onSelectCat: setSelectedCat,
+      onSelectOutcome: setOutcomeFilter,
+      onSelectEscalated: setEscalatedFilter,
+      onSelectWrong: setWrongFilter,
+      onQueryChange: setQuery,
+    }),
+    [
+      dataset,
+      selectedModelId,
+      selectedCat,
+      outcomeFilter,
+      escalatedFilter,
+      wrongFilter,
+      query,
+    ],
+  );
+
+  return <TicketsView {...viewProps} />;
 }

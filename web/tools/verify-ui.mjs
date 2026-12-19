@@ -1,7 +1,15 @@
+import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import lighthouse from 'lighthouse';
 import puppeteer from 'puppeteer-core';
 
 const rootDir = fileURLToPath(new URL('../..', import.meta.url));
@@ -22,7 +30,39 @@ const MIME_TYPES = {
   '.woff2': 'font/woff2',
   '.svg': 'image/svg+xml',
   '.sse': 'text/event-stream; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
 };
+
+function readGitHeadSha() {
+  try {
+    return execFileSync('git', ['rev-parse', 'HEAD'], {
+      cwd: rootDir,
+      encoding: 'utf8',
+    }).trim();
+  } catch {
+    return 'unknown';
+  }
+}
+
+function assertNoActiveHeadlessBrowserOnSharedMac() {
+  if (process.env.CI === 'true') return;
+  try {
+    const out = execFileSync('pgrep', ['-fl', 'lighthouse|headless=new'], {
+      encoding: 'utf8',
+    }).trim();
+    if (out) {
+      throw new Error(
+        `Refusing to launch a second headless browser while another is active:\n${out}`,
+      );
+    }
+  } catch (err) {
+    // pgrep exits 1 when no process matches -> clear to proceed
+    if (err && typeof err === 'object' && 'status' in err && err.status === 1) {
+      return;
+    }
+    throw err;
+  }
+}
 
 function findChromeExecutable() {
   const candidates = [
@@ -58,7 +98,10 @@ function startStaticServer(dir) {
         }
         const ext = extname(filePath).toLowerCase();
         const mime = MIME_TYPES[ext] ?? 'application/octet-stream';
-        res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'no-store' });
+        res.writeHead(200, {
+          'Content-Type': mime,
+          'Cache-Control': 'no-store',
+        });
         res.end(readFileSync(filePath));
       } catch (err) {
         res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -107,6 +150,7 @@ async function run() {
   if (!existsSync(resolve(distDir, 'report.html'))) {
     throw new Error('dist/report.html missing; run `npm run build` first.');
   }
+  assertNoActiveHeadlessBrowserOnSharedMac();
 
   const cliOutArg = process.argv[2];
   const outDir = cliOutArg
@@ -118,6 +162,7 @@ async function run() {
     mkdirSync(outDir, { recursive: true });
   }
 
+  const headSha = readGitHeadSha();
   const { server, baseUrl } = await startStaticServer(distDir);
   const chromePath = findChromeExecutable();
   const browser = await puppeteer.launch({
@@ -127,14 +172,17 @@ async function run() {
   });
 
   const summary = {
+    headSha,
     prerenderNoJs: {},
     pages: [],
     interactions: {},
+    lighthouseMobile: null,
     failures: [],
   };
 
   try {
     const pagesToCheck = [
+      'index.html',
       'report.html',
       'tickets.html',
       'trace.html',
@@ -145,7 +193,7 @@ async function run() {
       { label: 'mobile', width: 390, height: 844, isMobile: true },
     ];
 
-    // Check 0: Verify build-time prerendering paints all 4 screens with JavaScript disabled (D10)
+    // Check 0: Verify build-time prerendering paints all 5 entry screens with JavaScript disabled (D10, M3)
     const noJsTab = await browser.newPage();
     await noJsTab.setJavaScriptEnabled(false);
     await noJsTab.setViewport({ width: 1440, height: 900 });
@@ -157,11 +205,16 @@ async function run() {
       const h1Text = await noJsTab.$eval('h1', (el) =>
         (el.textContent ?? '').trim(),
       );
+      const plateCount = await noJsTab.$$eval(
+        '.fk-plate, field-demo-label',
+        (els) => els.length,
+      );
       summary.prerenderNoJs[pageFile] = {
         hasMain: Boolean(hasMain),
         h1: h1Text,
+        plateCount,
       };
-      if (!hasMain || !h1Text) {
+      if (!hasMain || !h1Text || plateCount < 2) {
         summary.failures.push(
           `${pageFile}: failed build-time prerender check with JavaScript disabled`,
         );
@@ -237,7 +290,7 @@ async function run() {
           metrics.visibleText,
         );
 
-        if (outDir) {
+        if (outDir && pageFile !== 'index.html') {
           const shotName = `${pageFile.replace('.html', '')}-${vp.label}.png`;
           await tab.screenshot({
             path: resolve(outDir, shotName),
@@ -329,7 +382,10 @@ async function run() {
     const firstFocusedHref = await tab.evaluate(
       () => document.activeElement?.getAttribute('href') ?? '',
     );
-    const initialRowCount = await tab.$$eval('.tt tbody tr', (els) => els.length);
+    const initialRowCount = await tab.$$eval(
+      '.tt tbody tr',
+      (els) => els.length,
+    );
     await tab.click('label[for="cat-line"]');
     const lineRowCount = await tab.$$eval('.tt tbody tr', (els) => els.length);
     summary.interactions.ticketsExplorer = {
@@ -353,14 +409,23 @@ async function run() {
       );
     }
 
-    // Functional check 3: Trace step player + prefers-reduced-motion + browser SHA-256 verification of raw bodies
+    // Functional check 3: Trace query ticket (T-0001) + raw-bodies SHA-256 verification (M2, S4)
     await tab.emulateMediaFeatures([
       { name: 'prefers-reduced-motion', value: 'reduce' },
     ]);
-    await tab.goto(`${baseUrl}/trace.html?ticket=T-0142`, {
+    await tab.goto(`${baseUrl}/trace.html?ticket=T-0001`, {
       waitUntil: 'networkidle0',
     });
     await tab.waitForSelector('[data-fact="banner.example"]');
+    const activeSelectorText = await tab.$eval(
+      '[aria-label="Walkthrough ticket selector"] .btn-ink',
+      (el) => (el.textContent ?? '').trim(),
+    );
+    if (activeSelectorText !== 'T-0001') {
+      summary.failures.push(
+        `trace.html?ticket=T-0001 active button mismatch: got ${activeSelectorText}`,
+      );
+    }
     const reducedTransition = await tab.evaluate(() => {
       const btn = document.querySelector('.player-btn');
       return btn ? getComputedStyle(btn).transitionDuration : '';
@@ -377,6 +442,7 @@ async function run() {
       rawBodiesCheck.length > 0 &&
       rawBodiesCheck.every((txt) => txt.includes('SHA-256 matches filename'));
     summary.interactions.traceViewer = {
+      activeSelectorText,
       reducedMotionTransitionDuration: reducedTransition,
       checkedBodyFiles: rawBodiesCheck.length,
       allDigestsMatch: allMatch,
@@ -388,6 +454,35 @@ async function run() {
     }
 
     await tab.close();
+
+    // Check 4: Serial Lighthouse mobile pass reusing the single headless Chrome instance (S9)
+    const wsPort = Number(new URL(browser.wsEndpoint()).port);
+    const lhResult = await lighthouse(`${baseUrl}/report.html`, {
+      port: wsPort,
+      output: 'json',
+      logLevel: 'error',
+      onlyCategories: ['performance', 'accessibility', 'best-practices'],
+    });
+    const cats = lhResult?.lhr?.categories ?? {};
+    const perfScore = cats.performance?.score ?? 0;
+    const a11yScore = cats.accessibility?.score ?? 0;
+    const bpScore = cats['best-practices']?.score ?? 0;
+    summary.lighthouseMobile = {
+      url: `${baseUrl}/report.html`,
+      performance: perfScore,
+      accessibility: a11yScore,
+      bestPractices: bpScore,
+    };
+    if (a11yScore < 0.95) {
+      summary.failures.push(
+        `Lighthouse mobile accessibility score ${a11yScore} < 0.95`,
+      );
+    }
+    if (perfScore < 0.85) {
+      summary.failures.push(
+        `Lighthouse mobile performance score ${perfScore} < 0.85`,
+      );
+    }
   } finally {
     await browser.close();
     server.close();

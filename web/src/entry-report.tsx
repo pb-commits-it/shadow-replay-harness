@@ -1,5 +1,6 @@
 import './styles/viewer.css';
 import { hydrate, render } from 'preact';
+import { prependLoadAlert } from './format.ts';
 import { loadViewerDataset } from './load-dataset.ts';
 import { ReportApp } from './pages/ReportApp.tsx';
 
@@ -11,6 +12,9 @@ if (root) {
       mount(<ReportApp dataset={dataset} />, root);
     })
     .catch((err: unknown) => {
-      root.textContent = `Unable to load replay report: ${String(err)}`;
+      prependLoadAlert(
+        root,
+        `Interactive bundle check failed (${String(err)}). Showing static prerendered report.`,
+      );
     });
 }

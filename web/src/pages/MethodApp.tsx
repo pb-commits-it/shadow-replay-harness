@@ -2,7 +2,7 @@ import { PageShell } from '../chrome.tsx';
 import { LABELLING_RULES, WRONG_ACTION_RULES } from '../format.ts';
 import type { ViewerDataset } from '../types.ts';
 
-export function MethodApp(props: { dataset: ViewerDataset }) {
+export function MethodView(props: { dataset: ViewerDataset }) {
   const { dataset } = props;
 
   return (
@@ -10,6 +10,7 @@ export function MethodApp(props: { dataset: ViewerDataset }) {
       crumbLeaf="Method"
       activeTab="method"
       recordedRunsPresent={dataset.recorded_runs_present}
+      browserVerified={dataset.browser_verified}
     >
       <main id="main" class="desk">
         <article class="sheet">
@@ -267,8 +268,9 @@ export function MethodApp(props: { dataset: ViewerDataset }) {
                     Each rate carries a 95% Wilson score interval. Tickets built
                     from the same scenario (a duplicate and its original across{' '}
                     {dataset.set.held_out_clusters} clusters) are resampled
-                    together in a 10,000-draw cluster bootstrap, and the wider
-                    interval is reported. At{' '}
+                    together in a{' '}
+                    {dataset.bootstrap_resamples.toLocaleString('en-US')}-draw
+                    cluster bootstrap, and the wider interval is reported. At{' '}
                     <span data-fact="set.held_out">{dataset.set.held_out}</span>{' '}
                     tickets no Wilson interval is wider than{' '}
                     <span class="design-val" data-fact="ci.max_halfwidth">
@@ -375,4 +377,8 @@ export function MethodApp(props: { dataset: ViewerDataset }) {
       </main>
     </PageShell>
   );
+}
+
+export function MethodApp(props: { dataset: ViewerDataset }) {
+  return <MethodView dataset={props.dataset} />;
 }

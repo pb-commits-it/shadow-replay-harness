@@ -1,8 +1,9 @@
-import { Fragment, options, type ComponentType, type VNode } from 'preact';
-import { MethodApp } from './pages/MethodApp.tsx';
-import { ReportApp } from './pages/ReportApp.tsx';
-import { TicketsApp } from './pages/TicketsApp.tsx';
-import { TraceApp } from './pages/TraceApp.tsx';
+import { Fragment, type VNode } from 'preact';
+export { fetchAndVerifyViewerDataset } from './load-dataset.ts';
+import { MethodView } from './pages/MethodApp.tsx';
+import { ReportView } from './pages/ReportApp.tsx';
+import { TicketsView } from './pages/TicketsApp.tsx';
+import { buildSteps, TraceView } from './pages/TraceApp.tsx';
 import type { ViewerDataset } from './types.ts';
 
 const VOID_ELEMENTS = new Set([
@@ -33,7 +34,7 @@ const BOOLEAN_ATTRS = new Set([
   'selected',
 ]);
 
-function escapeHtml(raw: string): string {
+export function escapeHtml(raw: string): string {
   return raw
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
@@ -64,13 +65,7 @@ function isVNode(node: unknown): node is VNode<Record<string, unknown>> {
   );
 }
 
-interface InternalHooksOption {
-  __s?: boolean;
-  __r?: (vnode: unknown) => void;
-  diffed?: (vnode: unknown) => void;
-}
-
-function renderNode(node: unknown): string {
+export function renderNode(node: unknown): string {
   if (node === null || node === undefined || typeof node === 'boolean') {
     return '';
   }
@@ -90,27 +85,8 @@ function renderNode(node: unknown): string {
   }
 
   if (typeof type === 'function') {
-    const fn = type as ComponentType<Record<string, unknown>>;
-    const instance: Record<string, unknown> = {
-      props,
-      context: {},
-      __v: node,
-      setState: () => undefined,
-    };
-    (node as unknown as Record<string, unknown>).__c = instance;
-    const hookOpts = options as unknown as InternalHooksOption;
-    const prevSkip = hookOpts.__s;
-    hookOpts.__s = true;
-    hookOpts.__r?.(node);
-    const rendered =
-      typeof fn.prototype?.render === 'function'
-        ? new (fn as unknown as new (p: Record<string, unknown>) => {
-            render: (p: Record<string, unknown>) => unknown;
-          })(props).render(props)
-        : (fn as (p: Record<string, unknown>) => unknown)(props);
-    hookOpts.diffed?.(node);
-    hookOpts.__s = prevSkip;
-    return renderNode(rendered);
+    const fn = type as (p: Record<string, unknown>) => unknown;
+    return renderNode(fn(props));
   }
 
   if (typeof type !== 'string') {
@@ -175,11 +151,125 @@ function renderNode(node: unknown): string {
   return `<${type}${attrs}>${body}</${type}>`;
 }
 
-export function renderScreens(dataset: ViewerDataset): Record<string, string> {
-  return {
-    'report.html': renderNode(<ReportApp dataset={dataset} />),
-    'tickets.html': renderNode(<TicketsApp dataset={dataset} />),
-    'trace.html': renderNode(<TraceApp dataset={dataset} />),
-    'method.html': renderNode(<MethodApp dataset={dataset} />),
+export interface PrerenderedScreen {
+  templateFile: string;
+  markup: string;
+  prerenderedTicketId?: string;
+}
+
+export function renderScreens(
+  dataset: ViewerDataset,
+): Record<string, PrerenderedScreen> {
+  const defaultModel = dataset.models[0]?.id ?? 'Qwen3-8B';
+  const defaultTicketId = dataset.walkthrough.default_ticket_id;
+  const isExample = !dataset.walkthrough.recorded;
+
+  const reportMarkup = renderNode(
+    <ReportView dataset={dataset} wallModelId={defaultModel} />,
+  );
+  const ticketsMarkup = renderNode(
+    <TicketsView
+      dataset={dataset}
+      selectedModelId={defaultModel}
+      selectedCat="all"
+      outcomeFilter="all"
+      escalatedFilter="all"
+      wrongFilter="all"
+      query=""
+    />,
+  );
+  const methodMarkup = renderNode(<MethodView dataset={dataset} />);
+
+  function renderTraceForTicket(tid: string): string {
+    const ft = dataset.walkthrough.traces[tid];
+    const stepCount = buildSteps(
+      ft,
+      dataset.policy.threshold_display,
+      isExample,
+    ).length;
+    return renderNode(
+      <TraceView
+        dataset={dataset}
+        ticketId={tid}
+        currentStep={stepCount}
+        playing={false}
+        checkedBodies={[]}
+        checkingBodies={false}
+        rawError={null}
+      />,
+    );
+  }
+
+  const screens: Record<string, PrerenderedScreen> = {
+    'index.html': {
+      templateFile: 'index.html',
+      markup: reportMarkup,
+    },
+    'report.html': {
+      templateFile: 'report.html',
+      markup: reportMarkup,
+    },
+    'tickets.html': {
+      templateFile: 'tickets.html',
+      markup: ticketsMarkup,
+    },
+    'trace.html': {
+      templateFile: 'trace.html',
+      markup: renderTraceForTicket(defaultTicketId),
+      prerenderedTicketId: defaultTicketId,
+    },
+    'method.html': {
+      templateFile: 'method.html',
+      markup: methodMarkup,
+    },
   };
+
+  for (const tid of dataset.walkthrough.featured_ticket_ids) {
+    screens[`trace-${tid}.html`] = {
+      templateFile: 'trace.html',
+      markup: renderTraceForTicket(tid),
+      prerenderedTicketId: tid,
+    };
+  }
+
+  return screens;
+}
+
+export function injectPrerenderedMarkup(params: {
+  templateHtml: string;
+  markup: string;
+  pins: {
+    bundlesIndexSha256: string;
+    comparisonSha256: string;
+    datasetManifestSha256: string;
+  };
+  prerenderedTicketId?: string;
+}): string {
+  const { templateHtml, markup, pins, prerenderedTicketId } = params;
+  if (!templateHtml.includes('<div id="app"></div>')) {
+    throw new Error('Expected empty <div id="app"></div> in HTML template');
+  }
+  if (!templateHtml.includes('</head>')) {
+    throw new Error('Expected </head> in HTML template');
+  }
+
+  const metaTags = [
+    `<meta name="srh-bundles-index-sha256" content="${escapeHtml(pins.bundlesIndexSha256)}" />`,
+    `<meta name="srh-comparison-sha256" content="${escapeHtml(pins.comparisonSha256)}" />`,
+    `<meta name="srh-tickets-manifest-sha256" content="${escapeHtml(pins.datasetManifestSha256)}" />`,
+  ].join('\n    ');
+
+  const appAttr = prerenderedTicketId
+    ? ` data-prerendered-ticket="${escapeHtml(prerenderedTicketId)}"`
+    : '';
+
+  // Function replacers prevent $-pattern ($`, $', $&, $$) expansion on untrusted markup!
+  const withHead = templateHtml.replace(
+    '</head>',
+    () => `    ${metaTags}\n  </head>`,
+  );
+  return withHead.replace(
+    '<div id="app"></div>',
+    () => `<div id="app"${appAttr}>${markup}</div>`,
+  );
 }

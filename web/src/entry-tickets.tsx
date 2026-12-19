@@ -1,5 +1,6 @@
 import './styles/viewer.css';
 import { hydrate, render } from 'preact';
+import { prependLoadAlert } from './format.ts';
 import { loadViewerDataset } from './load-dataset.ts';
 import { TicketsApp } from './pages/TicketsApp.tsx';
 
@@ -11,6 +12,9 @@ if (root) {
       mount(<TicketsApp dataset={dataset} />, root);
     })
     .catch((err: unknown) => {
-      root.textContent = `Unable to load tickets explorer: ${String(err)}`;
+      prependLoadAlert(
+        root,
+        `Interactive bundle check failed (${String(err)}). Showing static prerendered tickets.`,
+      );
     });
 }

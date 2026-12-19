@@ -1,37 +1,102 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   extractExpectedDigest,
   formatMoney,
   formatPercent,
+  formatSignedPoints,
   outcomeCellClass,
   sha256Hex,
   shortDigest,
+  verifyRawBodyBytes,
 } from '../src/format.ts';
+import { fetchAndVerifyViewerDataset } from '../src/load-dataset.ts';
+import {
+  injectPrerenderedMarkup,
+  renderNode,
+  renderScreens,
+} from '../src/prerender-entry.tsx';
 
 const rootDir = fileURLToPath(new URL('../..', import.meta.url));
 
-describe('viewer formatters, SHA-256 helpers, and @field-kit/design pin', () => {
-  it('formats cents into exact USD strings', () => {
+function sha256File(relPath: string): string {
+  return createHash('sha256')
+    .update(readFileSync(resolve(rootDir, relPath)))
+    .digest('hex');
+}
+
+function gitBlobSha1(bytes: Buffer): string {
+  return createHash('sha1')
+    .update(Buffer.from(`blob ${bytes.byteLength}\0`, 'utf8'))
+    .update(bytes)
+    .digest('hex');
+}
+
+function makeRepoFetch(overrides: Record<string, Uint8Array | string> = {}) {
+  return (async (input: RequestInfo | URL): Promise<Response> => {
+    const rawUrl = typeof input === 'string' ? input : input.toString();
+    const rel = rawUrl.replace(/^\.\//, '').replace(/^\//, '');
+    if (rel in overrides) {
+      const val = overrides[rel];
+      const rawBytes =
+        typeof val === 'string' ? new TextEncoder().encode(val) : val;
+      const ab = new ArrayBuffer(rawBytes.byteLength);
+      new Uint8Array(ab).set(rawBytes);
+      return new Response(ab, { status: 200 });
+    }
+    const mapped =
+      rel === 'data/tickets-manifest.json' ? 'data/tickets/manifest.json' : rel;
+    const abs = resolve(rootDir, mapped);
+    if (!abs.startsWith(rootDir) || !existsSync(abs)) {
+      return new Response('Not found', { status: 404 });
+    }
+    return new Response(readFileSync(abs), { status: 200 });
+  }) as typeof fetch;
+}
+
+function defaultPins() {
+  return {
+    bundlesIndexSha256: sha256File('bundles/latest.json'),
+    comparisonSha256: sha256File('comparisons/latest.json'),
+    datasetManifestSha256: sha256File('data/tickets/manifest.json'),
+  };
+}
+
+function stripHtmlTags(html: string): string {
+  return html
+    .replace(/<blockquote class="msg">[\s\S]*?<\/blockquote>/g, ' ')
+    .replace(/<td class="ask">[\s\S]*?<\/td>/g, ' ')
+    .replace(/<p class="card-ask">[\s\S]*?<\/p>/g, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&ldquo;|&rdquo;|&quot;/g, '"')
+    .replace(/&apos;|&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>');
+}
+
+describe('viewer formatters, manifest-backed loader, SSR honesty, and XSS guards', () => {
+  it('formats cents and percentage differences accurately', () => {
     expect(formatMoney(0)).toBe('$0.00');
     expect(formatMoney(49999)).toBe('$499.99');
     expect(formatMoney(50000)).toBe('$500.00');
     expect(formatMoney(50001)).toBe('$500.01');
     expect(formatMoney(125000)).toBe('$1,250.00');
+    expect(formatPercent(0.5)).toBe('50.0%');
+    expect(formatSignedPoints(0.025)).toBe('+2.5 pp');
+    expect(formatSignedPoints(-0.04)).toBe('-4.0 pp');
   });
 
-  it('extracts expected SHA-256 stems from content-addressed paths', () => {
+  it('extracts expected SHA-256 stems and computes WebCrypto SHA-256', async () => {
     const sha =
       '6ec621cd235b4a43adf7531314d2231c3b3480c989090ae6ea1e1c321a109918';
     expect(extractExpectedDigest(`bodies/${sha}.json`)).toBe(sha);
     expect(extractExpectedDigest(`bodies/${sha}.sse`)).toBe(sha);
     expect(shortDigest(sha)).toBe('6ec621cd235b…1a109918');
-  });
 
-  it('computes WebCrypto SHA-256 matching known test vector', async () => {
     const bytes = new TextEncoder().encode('abc');
     const hex = await sha256Hex(bytes);
     expect(hex).toBe(
@@ -65,20 +130,268 @@ describe('viewer formatters, SHA-256 helpers, and @field-kit/design pin', () => 
         not_run_reason: null,
       }),
     ).toBe('cell cell-wrong-auto');
-    expect(formatPercent(0.5)).toBe('50.0%');
   });
 
-  it('matches frozen dataset manifest counts and digest', () => {
-    const manifest = JSON.parse(
-      readFileSync(resolve(rootDir, 'data/tickets/manifest.json'), 'utf8'),
+  it('verifies bundles end-to-end and rejects tampered index, manifests, or payload files (M1)', async () => {
+    const pins = defaultPins();
+    const dataset = await fetchAndVerifyViewerDataset({
+      fetchFn: makeRepoFetch(),
+      subtleImpl: globalThis.crypto.subtle,
+      pins,
+    });
+    expect(dataset.browser_verified).toBe(true);
+    expect(dataset.recorded_runs_present).toBe(false);
+    expect(dataset.tickets.length).toBe(300);
+    expect(dataset.comparison.pairs.length).toBe(3);
+    expect(dataset.bootstrap_resamples).toBe(10000);
+
+    // 1. Tampered bundles/latest.json rejected against build-pinned SHA-256
+    const rawLatest = JSON.parse(
+      readFileSync(resolve(rootDir, 'bundles/latest.json'), 'utf8'),
     );
-    expect(manifest.counts.held_out).toBe(300);
-    expect(manifest.counts.development).toBe(100);
-    expect(manifest.counts.total).toBe(400);
-    expect(manifest.files['held_out.jsonl'].sha256).toMatch(/^[0-9a-f]{64}$/);
+    rawLatest.recorded_runs_present = true;
+    await expect(
+      fetchAndVerifyViewerDataset({
+        fetchFn: makeRepoFetch({
+          'bundles/latest.json': JSON.stringify(rawLatest),
+        }),
+        subtleImpl: globalThis.crypto.subtle,
+        pins,
+      }),
+    ).rejects.toThrow(/bundles\/latest\.json SHA-256 mismatch/);
+
+    // 2. Tampered comparisons/latest.json rejected
+    await expect(
+      fetchAndVerifyViewerDataset({
+        fetchFn: makeRepoFetch({
+          'comparisons/latest.json': '{"recorded":true}',
+        }),
+        subtleImpl: globalThis.crypto.subtle,
+        pins,
+      }),
+    ).rejects.toThrow(/comparisons\/latest\.json SHA-256 mismatch/);
+
+    // 3. Tampered subject manifest rejected
+    const subj0 = rawLatest.subject_models[0];
+    const m0 = JSON.parse(
+      readFileSync(resolve(rootDir, subj0.manifest_path), 'utf8'),
+    );
+    m0.labels.recorded = true;
+    const m0Bytes = new TextEncoder().encode(JSON.stringify(m0));
+    const r0 = JSON.parse(
+      readFileSync(resolve(rootDir, subj0.release_path), 'utf8'),
+    );
+    r0.manifest.bytes = m0Bytes.byteLength;
+    await expect(
+      fetchAndVerifyViewerDataset({
+        fetchFn: makeRepoFetch({
+          [subj0.manifest_path]: m0Bytes,
+          [subj0.release_path]: JSON.stringify(r0),
+        }),
+        subtleImpl: globalThis.crypto.subtle,
+        pins,
+      }),
+    ).rejects.toThrow(/Bundle manifest SHA-256 mismatch/);
+
+    // 4. Tampered manifest-listed report/<sha>.json rejected
+    const rawIdx0 = JSON.parse(
+      readFileSync(
+        resolve(rootDir, subj0.bundle_dir, m0.evaluation.raw.file),
+        'utf8',
+      ),
+    );
+    const reportRel = `${subj0.bundle_dir}/${rawIdx0.report.file}`;
+    const reportBytes = Buffer.from(readFileSync(resolve(rootDir, reportRel)));
+    reportBytes[reportBytes.length - 3] ^= 0x01;
+    await expect(
+      fetchAndVerifyViewerDataset({
+        fetchFn: makeRepoFetch({
+          [reportRel]: new Uint8Array(reportBytes),
+        }),
+        subtleImpl: globalThis.crypto.subtle,
+        pins,
+      }),
+    ).rejects.toThrow(/SHA-256 mismatch/);
+
+    // 5. Missing crypto.subtle marks browser_verified = false (S5)
+    const unverifiedDs = await fetchAndVerifyViewerDataset({
+      fetchFn: makeRepoFetch(),
+      subtleImpl: undefined,
+      pins,
+    });
+    expect(unverifiedDs.browser_verified).toBe(false);
   });
 
-  it('pins @field-kit/design to field-kit main 4c93048830f0 and verifies every file digest', () => {
+  it('fails closed in verifyRawBodyBytes when tampered, unlisted, or missing WebCrypto (S4)', async () => {
+    const dataset = await fetchAndVerifyViewerDataset({
+      fetchFn: makeRepoFetch(),
+      subtleImpl: globalThis.crypto.subtle,
+      pins: defaultPins(),
+    });
+    const ft = dataset.walkthrough.traces[dataset.walkthrough.default_ticket_id];
+    const reqFile = ft.trace.steps[0].request_body.file;
+    const realBytes = new Uint8Array(
+      readFileSync(
+        resolve(rootDir, dataset.walkthrough.bundle_dir, reqFile),
+      ),
+    );
+
+    const okRes = await verifyRawBodyBytes({
+      relFile: reqFile,
+      bytes: realBytes,
+      manifestFiles: dataset.walkthrough.manifest_files,
+      subtleImpl: globalThis.crypto.subtle,
+    });
+    expect(okRes.matches).toBe(true);
+    expect(okRes.verifiedBySubtle).toBe(true);
+    expect(okRes.preview).not.toBeNull();
+
+    // Flipped byte -> matches: false AND preview withheld (null)!
+    const corrupted = new Uint8Array(realBytes);
+    corrupted[0] ^= 0xff;
+    const badRes = await verifyRawBodyBytes({
+      relFile: reqFile,
+      bytes: corrupted,
+      manifestFiles: dataset.walkthrough.manifest_files,
+      subtleImpl: globalThis.crypto.subtle,
+    });
+    expect(badRes.matches).toBe(false);
+    expect(badRes.preview).toBeNull();
+
+    // Missing WebCrypto -> verifiedBySubtle: false AND preview withheld!
+    const noSubtleRes = await verifyRawBodyBytes({
+      relFile: reqFile,
+      bytes: realBytes,
+      manifestFiles: dataset.walkthrough.manifest_files,
+      subtleImpl: undefined,
+    });
+    expect(noSubtleRes.verifiedBySubtle).toBe(false);
+    expect(noSubtleRes.matches).toBe(false);
+    expect(noSubtleRes.preview).toBeNull();
+
+    // Unlisted or malformed path rejected!
+    await expect(
+      verifyRawBodyBytes({
+        relFile: `bodies/${'0'.repeat(64)}.json`,
+        bytes: realBytes,
+        manifestFiles: dataset.walkthrough.manifest_files,
+        subtleImpl: globalThis.crypto.subtle,
+      }),
+    ).rejects.toThrow(/not listed in bundle manifest/);
+    await expect(
+      verifyRawBodyBytes({
+        relFile: '../manifest.json',
+        bytes: realBytes,
+        manifestFiles: dataset.walkthrough.manifest_files,
+        subtleImpl: globalThis.crypto.subtle,
+      }),
+    ).rejects.toThrow(/Invalid raw body path/);
+  });
+
+  it('prerenders all screens (including index.html & per-ticket traces) with honesty, paired diffs, and $-pattern safety (M2, M3, M5, M6, S8)', async () => {
+    const pins = defaultPins();
+    const dataset = await fetchAndVerifyViewerDataset({
+      fetchFn: makeRepoFetch(),
+      subtleImpl: globalThis.crypto.subtle,
+      pins,
+    });
+    const screens = renderScreens(dataset);
+
+    const expectedPages = [
+      'index.html',
+      'report.html',
+      'tickets.html',
+      'trace.html',
+      'method.html',
+      ...dataset.walkthrough.featured_ticket_ids.map((id) => `trace-${id}.html`),
+    ];
+    for (const page of expectedPages) {
+      expect(screens[page], `missing screen ${page}`).toBeDefined();
+      const html = screens[page].markup;
+      expect(html).toContain('<main id="main"');
+      expect(html.split('Demo · fictional client').length - 1).toBeGreaterThanOrEqual(
+        2,
+      );
+      expect(html).toContain('Synthetic data');
+
+      const visible = stripHtmlTags(html).toLowerCase();
+      expect(visible).not.toMatch(/\bverified\b/);
+      expect(visible).not.toMatch(/\blive\b/);
+      expect(visible.replaceAll('to be measured', '')).not.toMatch(/\bmeasured\b/);
+      expect(
+        visible.replaceAll('field-kit recorded verify', ''),
+      ).not.toMatch(/\brecorded\b/);
+    }
+
+    // M3: index.html matches report.html
+    expect(screens['index.html'].markup).toBe(screens['report.html'].markup);
+
+    // M6: report.html renders paired differences and per-model not_run_reason
+    expect(screens['report.html'].markup).toContain('data-fact="comparison.pairs"');
+    expect(screens['report.html'].markup).toContain(
+      'Pre-replay example bundle for Qwen3-8B; not yet executed on one 12 GB RTX 5070.',
+    );
+
+    // M2 + S8: Each trace-<id>.html highlights its own ticket & marks scripted example turns
+    for (const tid of dataset.walkthrough.featured_ticket_ids) {
+      const traceHtml = screens[`trace-${tid}.html`].markup;
+      expect(screens[`trace-${tid}.html`].prerenderedTicketId).toBe(tid);
+      expect(traceHtml).toContain('Example · not a model run');
+      expect(traceHtml).toContain('Agent turn (scripted)');
+      expect(traceHtml).toContain('not applicable · example');
+      expect(traceHtml).toContain(
+        `href="trace-${tid}.html" class="btn btn-sm btn-ink" aria-current="page">${tid}</a>`,
+      );
+    }
+
+    // M5: injectPrerenderedMarkup preserves literal $`, $', $&, and $$ without template splicing!
+    const template =
+      '<!doctype html><html><head><title>T</title></head><body><div id="app"></div><script type="module" src="./entry.js"></script></body></html>';
+    const hostileText = renderNode('Price $500 $$100 $` $\' $& end');
+    const injected = injectPrerenderedMarkup({
+      templateHtml: template,
+      markup: `<main id="main">${hostileText}</main>`,
+      pins,
+      prerenderedTicketId: 'T-0142',
+    });
+    expect(injected).toContain("Price $500 $$100 $` $' $&amp; end");
+    expect(injected.split('<!doctype html>').length - 1).toBe(1);
+    expect(injected.split('<script type="module"').length - 1).toBe(1);
+    expect(injected).toContain('data-prerendered-ticket="T-0142"');
+  });
+
+  it('forbids dangerouslySetInnerHTML and innerHTML outside chrome.tsx across web/src (M4)', () => {
+    function walkFiles(dir: string): string[] {
+      const out: string[] = [];
+      for (const name of readdirSync(dir)) {
+        const p = resolve(dir, name);
+        if (statSync(p).isDirectory()) {
+          out.push(...walkFiles(p));
+        } else if (p.endsWith('.ts') || p.endsWith('.tsx')) {
+          out.push(p);
+        }
+      }
+      return out;
+    }
+
+    const srcDir = resolve(rootDir, 'web/src');
+    for (const file of walkFiles(srcDir)) {
+      const rel = relative(rootDir, file).replaceAll('\\', '/');
+      if (rel === 'web/src/chrome.tsx' || rel === 'web/src/prerender-entry.tsx') {
+        continue;
+      }
+      const src = readFileSync(file, 'utf8');
+      expect(src, `${rel} must not use dangerouslySetInnerHTML`).not.toContain(
+        'dangerouslySetInnerHTML',
+      );
+      expect(src, `${rel} must not use innerHTML`).not.toMatch(/\.innerHTML\b/);
+      expect(src, `${rel} must not use insertAdjacentHTML`).not.toContain(
+        'insertAdjacentHTML',
+      );
+    }
+  });
+
+  it('pins @field-kit/design to field-kit 4c93048830f0 with SHA-256 and git blob OIDs (S1)', () => {
     const vendored = JSON.parse(
       readFileSync(
         resolve(rootDir, 'web/vendor/field-kit-design/VENDORED.json'),
@@ -87,13 +400,25 @@ describe('viewer formatters, SHA-256 helpers, and @field-kit/design pin', () => 
     );
     expect(vendored.package).toBe('@field-kit/design');
     expect(vendored.commit).toBe('4c93048830f04846f525746f1b6e765e60431bca');
-    const entries = vendored.entries as Array<{ path: string; sha256: string }>;
-    expect(entries.length).toBeGreaterThan(20);
-    for (const { path: relPath, sha256: expectedSha } of entries) {
-      const actualSha = createHash('sha256')
-        .update(readFileSync(resolve(rootDir, relPath)))
-        .digest('hex');
-      expect(actualSha).toBe(expectedSha);
+    const entries = vendored.entries as Array<{
+      path: string;
+      sha256: string;
+      git_blob_sha1: string;
+      origin: string;
+      upstream_git_blob_sha1?: string;
+    }>;
+    expect(entries.length).toBe(54);
+    let exactUpstreamCount = 0;
+    for (const entry of entries) {
+      const bytes = readFileSync(resolve(rootDir, entry.path));
+      const actualSha = createHash('sha256').update(bytes).digest('hex');
+      expect(actualSha).toBe(entry.sha256);
+      expect(gitBlobSha1(bytes)).toBe(entry.git_blob_sha1);
+      if (entry.origin === 'upstream_exact') {
+        expect(entry.upstream_git_blob_sha1).toBe(entry.git_blob_sha1);
+        exactUpstreamCount += 1;
+      }
     }
+    expect(exactUpstreamCount).toBe(35);
   });
 });

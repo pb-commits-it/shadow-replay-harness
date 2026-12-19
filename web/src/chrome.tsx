@@ -21,14 +21,14 @@ const CK_NAV_LOGO = clientLogoSVG('a', {
 
 function buildHubBar(crumbLeaf: string): string {
   return hubBarHTML({
-    homeHref: 'report.html',
+    homeHref: '/',
     homeLabel: 'field: all 12 projects',
     crumbs: [
       'Engagement A · Cotter & Key',
       `Project 10 · Shadow replay · ${crumbLeaf}`,
     ],
     linksLabel: 'Portfolio',
-    links: [{ href: 'report.html', widePrefix: 'All ', label: '12 projects' }],
+    links: [{ href: '/', widePrefix: 'All ', label: '12 projects' }],
   });
 }
 
@@ -36,9 +36,16 @@ export function PageShell(props: {
   crumbLeaf: string;
   activeTab: NavTab;
   recordedRunsPresent: boolean;
+  browserVerified?: boolean;
   children: ComponentChildren;
 }) {
-  const { crumbLeaf, activeTab, recordedRunsPresent, children } = props;
+  const {
+    crumbLeaf,
+    activeTab,
+    recordedRunsPresent,
+    browserVerified = true,
+    children,
+  } = props;
   const hubMarkup = buildHubBar(crumbLeaf);
 
   return (
@@ -88,6 +95,13 @@ export function PageShell(props: {
           Support desk · replay before launch
         </p>
       </nav>
+
+      {!browserVerified && (
+        <div class="unverified-note" role="status" data-fact="subtle.missing">
+          WebCrypto SHA-256 check not available in this browser context ·
+          displaying build-checked bundle content.
+        </div>
+      )}
 
       {children}
 

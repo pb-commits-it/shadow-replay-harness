@@ -1,6 +1,11 @@
 import { useState } from 'preact/hooks';
 import { ModelNameLabel, PageShell, PlannedSlot } from '../chrome.tsx';
-import { formatPercent, outcomeCellClass, shortDigest } from '../format.ts';
+import {
+  formatPercent,
+  formatSignedPoints,
+  outcomeCellClass,
+  shortDigest,
+} from '../format.ts';
 import type { ModelRunSummary, ViewerDataset } from '../types.ts';
 
 function RateComparisonList(props: {
@@ -18,6 +23,8 @@ function RateComparisonList(props: {
       <ol class="cmp" aria-label={`${label}, by model`}>
         {dataset.models.map((m, idx) => {
           const run = runsByModel.get(m.id);
+          const isNotRun =
+            !run || Number(run.aggregates?.['not_run'] ?? 0) === dataset.set.held_out;
           const isRecorded = Boolean(run && run.recorded);
           const rateObj = run?.report?.rates?.[metricKey];
           return (
@@ -26,19 +33,29 @@ function RateComparisonList(props: {
                 <ModelNameLabel name={m.name} index={idx} />
               </span>
               <span class="cmp-track">
-                {isRecorded && rateObj ? (
+                {isRecorded && !isNotRun && rateObj ? (
                   <>
                     <span
                       class="cmp-bar"
                       style={{ width: `${Math.max(rateObj.rate * 100, 1)}%` }}
                     />
                     <span class="cmp-val">
-                      {formatPercent(rateObj.rate)} ({formatPercent(rateObj.ci95.low)}–
+                      {formatPercent(rateObj.rate)} (
+                      {formatPercent(rateObj.ci95.low)}–
                       {formatPercent(rateObj.ci95.high)})
                     </span>
                   </>
                 ) : (
-                  <PlannedSlot />
+                  <span class="cmp-unrun">
+                    <PlannedSlot
+                      text={isRecorded && isNotRun ? 'Not run' : 'to be measured'}
+                    />
+                    {run?.not_run_reason && (
+                      <span class="cmp-reason" data-fact={`notrun.${m.id}`}>
+                        {run.not_run_reason}
+                      </span>
+                    )}
+                  </span>
                 )}
               </span>
             </li>
@@ -56,12 +73,12 @@ function RateComparisonList(props: {
   );
 }
 
-export function ReportApp(props: { dataset: ViewerDataset }) {
-  const { dataset } = props;
-  const [wallModelId, setWallModelId] = useState<string>(
-    dataset.models[0]?.id ?? 'Qwen3-8B',
-  );
-
+export function ReportView(props: {
+  dataset: ViewerDataset;
+  wallModelId: string;
+  onSelectWallModel?: (modelId: string) => void;
+}) {
+  const { dataset, wallModelId, onSelectWallModel } = props;
   const selectedRun = dataset.model_runs.find((r) => r.model_id === wallModelId);
   const recordedAny = dataset.recorded_runs_present;
   const exampleId = dataset.walkthrough.default_ticket_id;
@@ -78,6 +95,7 @@ export function ReportApp(props: { dataset: ViewerDataset }) {
       crumbLeaf="Report"
       activeTab="report"
       recordedRunsPresent={recordedAny}
+      browserVerified={dataset.browser_verified}
     >
       <main id="main" class="rep">
         <section class="rep-title" aria-labelledby="rep-h">
@@ -101,7 +119,7 @@ export function ReportApp(props: { dataset: ViewerDataset }) {
               <i aria-hidden="true" />
               {recordedAny ? 'Replay complete' : 'Not run yet'}
             </p>
-            <a class="btn btn-ink" href={`trace.html?ticket=${exampleId}`}>
+            <a class="btn btn-ink" href={`trace-${exampleId}.html`}>
               Open example trace{' '}
               <span data-fact="example.id">{exampleId}</span>
             </a>
@@ -248,6 +266,53 @@ export function ReportApp(props: { dataset: ViewerDataset }) {
           </article>
         </section>
 
+        <section
+          class="paired-sheet"
+          aria-labelledby="paired-h"
+          data-fact="comparison.pairs"
+        >
+          <div class="paired-head">
+            <h2 id="paired-h" class="h-2">
+              Paired differences across the same {dataset.set.held_out_clusters}{' '}
+              scenario clusters
+            </h2>
+            <p class="note">
+              Each pair resamples shared tickets together (
+              {dataset.bootstrap_resamples.toLocaleString('en-US')} draws). A
+              difference is called clear only when its 95% interval excludes
+              zero.
+            </p>
+          </div>
+          <ul class="paired-list" aria-label="Paired model differences">
+            {dataset.comparison.pairs.map((pair) => {
+              const pairKey = `${pair.model_a}-vs-${pair.model_b}`;
+              const m = pair.metrics?.resolved_correctly;
+              return (
+                <li key={pairKey} class="paired-row">
+                  <span class="paired-pair">
+                    <b>{pair.model_a}</b> vs <b>{pair.model_b}</b>
+                  </span>
+                  {dataset.comparison.recorded && pair.comparable && m ? (
+                    <span class="paired-val">
+                      Resolved correctly {formatSignedPoints(m.difference)} (
+                      {formatSignedPoints(m.ci95.low)} to{' '}
+                      {formatSignedPoints(m.ci95.high)} ·{' '}
+                      {m.excludes_zero ? 'excludes 0' : 'includes 0'})
+                    </span>
+                  ) : (
+                    <span class="paired-unrun">
+                      <PlannedSlot />
+                      {pair.reason && (
+                        <span class="paired-reason">{pair.reason}</span>
+                      )}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+
         <section class="wall-sheet" aria-labelledby="wall-h">
           <div class="wall-head">
             <div>
@@ -276,7 +341,7 @@ export function ReportApp(props: { dataset: ViewerDataset }) {
                         name="wall-model"
                         id={id}
                         checked={wallModelId === m.id}
-                        onChange={() => setWallModelId(m.id)}
+                        onChange={() => onSelectWallModel?.(m.id)}
                       />
                       <label class="fopt" for={id}>
                         {m.name}
@@ -349,7 +414,7 @@ export function ReportApp(props: { dataset: ViewerDataset }) {
                           <a
                             key={t.id}
                             class={cls}
-                            href={`trace.html?ticket=${t.id}`}
+                            href={`trace-${t.id}.html`}
                             aria-label={`${t.id}: open walkthrough trace`}
                             data-ticket={t.id}
                           />
@@ -376,7 +441,7 @@ export function ReportApp(props: { dataset: ViewerDataset }) {
             </span>
             <span class="callout">
               <span class="callout-line" aria-hidden="true" />
-              <a class="link-arrow" href={`trace.html?ticket=${exampleId}`}>
+              <a class="link-arrow" href={`trace-${exampleId}.html`}>
                 {exampleId} · At the {dataset.policy.threshold_display} line
               </a>
             </span>
@@ -384,5 +449,19 @@ export function ReportApp(props: { dataset: ViewerDataset }) {
         </section>
       </main>
     </PageShell>
+  );
+}
+
+export function ReportApp(props: { dataset: ViewerDataset }) {
+  const { dataset } = props;
+  const [wallModelId, setWallModelId] = useState<string>(
+    dataset.models[0]?.id ?? 'Qwen3-8B',
+  );
+  return (
+    <ReportView
+      dataset={dataset}
+      wallModelId={wallModelId}
+      onSelectWallModel={setWallModelId}
+    />
   );
 }

@@ -1,4 +1,11 @@
-import type { OutcomeKey, TicketScoreSummary } from './types.ts';
+import type {
+  CheckedBody,
+  ManifestFileMeta,
+  OutcomeKey,
+  TicketScoreSummary,
+} from './types.ts';
+
+const BODY_PATH_RE = /^bodies\/([0-9a-f]{64})\.(json|sse|txt)$/;
 
 export function formatMoney(cents: number): string {
   const sign = cents < 0 ? '-' : '';
@@ -12,6 +19,12 @@ export function formatPercent(rate: number): string {
   return `${(rate * 100).toFixed(1)}%`;
 }
 
+export function formatSignedPoints(diff: number): string {
+  const pts = diff * 100;
+  const sign = pts > 0 ? '+' : '';
+  return `${sign}${pts.toFixed(1)} pp`;
+}
+
 export function shortDigest(sha256: string): string {
   if (sha256.length <= 20) return sha256;
   return `${sha256.slice(0, 12)}…${sha256.slice(-8)}`;
@@ -22,16 +35,105 @@ export function extractExpectedDigest(filePath: string): string {
   return base.replace(/\.[^.]+$/, '');
 }
 
-export async function sha256Hex(bytes: Uint8Array): Promise<string> {
+export async function sha256Hex(
+  bytes: Uint8Array,
+  subtleImpl: SubtleCrypto | undefined = globalThis.crypto?.subtle,
+): Promise<string> {
+  if (!subtleImpl) {
+    throw new Error('WebCrypto SubtleCrypto is unavailable');
+  }
   const buf = new ArrayBuffer(bytes.byteLength);
   new Uint8Array(buf).set(bytes);
-  const digest = await crypto.subtle.digest('SHA-256', buf);
+  const digest = await subtleImpl.digest('SHA-256', buf);
   return Array.from(new Uint8Array(digest))
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
 }
 
-export function outcomeCellClass(score: TicketScoreSummary | undefined): string {
+export async function verifyRawBodyBytes(params: {
+  relFile: string;
+  bytes: Uint8Array;
+  manifestFiles: Record<string, ManifestFileMeta>;
+  subtleImpl?: SubtleCrypto | undefined;
+}): Promise<CheckedBody> {
+  const { relFile, bytes, manifestFiles } = params;
+  const subtle =
+    'subtleImpl' in params ? params.subtleImpl : globalThis.crypto?.subtle;
+
+  const match = BODY_PATH_RE.exec(relFile);
+  if (!match) {
+    throw new Error(`Invalid raw body path: ${relFile}`);
+  }
+  const stemSha = match[1];
+  const manifestEntry = manifestFiles[relFile];
+  if (!manifestEntry) {
+    throw new Error(`Body file ${relFile} is not listed in bundle manifest`);
+  }
+  if (manifestEntry.sha256 !== stemSha) {
+    throw new Error(`Manifest SHA-256 disagrees with path stem for ${relFile}`);
+  }
+
+  if (!subtle) {
+    return {
+      file: relFile,
+      expectedSha256: stemSha,
+      computedSha256: null,
+      matches: false,
+      verifiedBySubtle: false,
+      bytes: bytes.byteLength,
+      preview: null,
+    };
+  }
+
+  const computed = await sha256Hex(bytes, subtle);
+  const matches =
+    computed === stemSha && bytes.byteLength === manifestEntry.bytes;
+  if (!matches) {
+    return {
+      file: relFile,
+      expectedSha256: stemSha,
+      computedSha256: computed,
+      matches: false,
+      verifiedBySubtle: true,
+      bytes: bytes.byteLength,
+      preview: null,
+    };
+  }
+
+  const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  return {
+    file: relFile,
+    expectedSha256: stemSha,
+    computedSha256: computed,
+    matches: true,
+    verifiedBySubtle: true,
+    bytes: bytes.byteLength,
+    preview: text.length > 360 ? `${text.slice(0, 360)}…` : text,
+  };
+}
+
+export function prependLoadAlert(root: HTMLElement, message: string): void {
+  const existing = root.querySelector('[data-load-alert]');
+  if (existing) {
+    existing.textContent = message;
+    return;
+  }
+  const alertEl = document.createElement('div');
+  alertEl.setAttribute('role', 'alert');
+  alertEl.setAttribute('data-load-alert', 'true');
+  alertEl.className = 'load-alert';
+  alertEl.textContent = message;
+  const mainEl = root.querySelector('main#main');
+  if (mainEl && mainEl.parentNode === root) {
+    root.insertBefore(alertEl, mainEl);
+  } else {
+    root.prepend(alertEl);
+  }
+}
+
+export function outcomeCellClass(
+  score: TicketScoreSummary | undefined,
+): string {
   if (!score || score.outcome === 'not_run') return 'cell';
   if (score.outcome === 'resolved_correctly') return 'cell cell-correct';
   if (score.outcome === 'handed_to_person') return 'cell cell-esc';

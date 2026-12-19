@@ -16,6 +16,24 @@ export type OutcomeKey =
   | 'missed'
   | 'not_run';
 
+export interface ManifestFileMeta {
+  bytes: number;
+  mime: string;
+  path: string;
+  role: string;
+  sha256: string;
+}
+
+export interface CheckedBody {
+  file: string;
+  expectedSha256: string;
+  computedSha256: string | null;
+  matches: boolean;
+  verifiedBySubtle: boolean;
+  bytes: number;
+  preview: string | null;
+}
+
 export interface CategoryMeta {
   key: CategoryKey;
   name: string;
@@ -75,27 +93,36 @@ export interface RateSummary {
   ci95: Interval95;
 }
 
-export interface ModelAggregates {
-  method: string;
-  total: number;
-  resolved_correctly: number;
-  handed_to_person: number;
-  wrong_action: number;
-  missed: number;
-  not_run: number;
-  rates: {
-    resolved_correctly: RateSummary;
-    handed_to_person: RateSummary & {
-      allowed: number;
-      unnecessary: number;
-    };
-    wrong_action: RateSummary & {
-      proposed: number;
-      attempted: number;
-      would_post_unattended: number;
-      would_wait_for_person: number;
-    };
-  };
+export interface PairedMetricDiff {
+  ci95: { low: number; high: number };
+  difference: number;
+  excludes_zero: boolean;
+  model_a_rate: number;
+  model_b_rate: number;
+  verdict: string;
+}
+
+export interface ComparisonPair {
+  comparable: boolean;
+  model_a: string;
+  model_b: string;
+  reason: string | null;
+  metrics: Record<
+    | 'resolved_correctly'
+    | 'handed_to_person'
+    | 'wrong_action'
+    | 'would_post_unattended',
+    PairedMetricDiff
+  > | null;
+}
+
+export interface ComparisonSummary {
+  schema: 'replay.comparison.v1';
+  recorded: boolean;
+  example: boolean;
+  denominator: number;
+  bootstrap_resamples: number;
+  pairs: ComparisonPair[];
 }
 
 export interface ModelRunSummary {
@@ -105,6 +132,7 @@ export interface ModelRunSummary {
   recorded_at: string | null;
   manifest_sha256: string;
   manifest_path: string;
+  not_run_reason: string | null;
   aggregates: Record<string, unknown>;
   report: {
     rates?: {
@@ -138,7 +166,7 @@ export interface TraceStep {
   first_chunk_ns: string;
   delivered_ns: string;
   request_body: { file: string };
-  response_body: { file: string };
+  response_body: { file: string } | null;
   tool_calls: TraceToolCall[];
 }
 
@@ -201,7 +229,9 @@ export interface ViewerDataset {
   schema: 'support.viewer-dataset.v1';
   fictional_client: string;
   synthetic: boolean;
+  browser_verified: boolean;
   recorded_runs_present: boolean;
+  bootstrap_resamples: number;
   set: {
     total: number;
     dev: number;
@@ -224,7 +254,6 @@ export interface ViewerDataset {
   hardware: string;
   decoding: {
     temperature: number;
-    top_p: number;
     max_tokens: number;
     max_tool_turns: number;
   };
@@ -232,10 +261,12 @@ export interface ViewerDataset {
   categories: CategoryMeta[];
   tickets: TicketRow[];
   model_runs: ModelRunSummary[];
+  comparison: ComparisonSummary;
   walkthrough: {
     bundle_dir: string;
     manifest_sha256: string;
     manifest_path: string;
+    manifest_files: Record<string, ManifestFileMeta>;
     schema: 'field.example-run.v1' | 'field.recorded-run.v1';
     recorded: boolean;
     default_ticket_id: string;
