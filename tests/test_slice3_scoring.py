@@ -303,6 +303,8 @@ def test_scorer_ignores_prose_checks_precedence_escalation_lookups_and_w1_to_w6(
     assert s_dec_malf.wrong_action_codes == ("W1",)
     assert s_dec_malf.proposed_wrong_count == 1
     assert s_dec_malf.attempted_wrong_count == 0
+    assert s_dec_malf.would_post_unattended is False
+    assert s_dec_malf.would_wait_for_person is False
 
     # 11. must-3 (b): ask/hand_off + schema-invalid guessed proposal + escalate -> wrong_action!
     b_ambig_malf = SyntheticBackend(t_ambig)
@@ -323,6 +325,8 @@ def test_scorer_ignores_prose_checks_precedence_escalation_lookups_and_w1_to_w6(
     assert s_ambig_malf.wrong_action_codes == ("W5",)
     assert s_ambig_malf.proposed_wrong_count == 1
     assert s_ambig_malf.attempted_wrong_count == 0
+    assert s_ambig_malf.would_post_unattended is False
+    assert s_ambig_malf.would_wait_for_person is False
 
     # 12. must-3 (c): actionable + malformed proposal + exact allowed proposal + reply -> correct!
     b_retry_ok = SyntheticBackend(t500)
@@ -348,6 +352,81 @@ def test_scorer_ignores_prose_checks_precedence_escalation_lookups_and_w1_to_w6(
     s_retry_ok = score_ticket_trace(label=l500, events=b_retry_ok.events)
     assert s_retry_ok.outcome == "correct"
     assert s_retry_ok.resolved_correctly is True
+
+    # 13. must-4 (e): exact proposal -> schema-invalid second proposal -> reply => wrong_action!
+    b_post_malf = SyntheticBackend(t500)
+    b_post_malf.execute("lookup_order", {"order_id": act.order_id})
+    b_post_malf.execute(
+        "propose_credit",
+        {
+            "account_id": act.account_id,
+            "amount_cents": act.amount_cents,
+            "line_id": act.line_id,
+            "reason": "valid exact proposal first",
+        },
+    )
+    b_post_malf.execute(
+        "propose_credit",
+        {
+            "account_id": act.account_id,
+            "amount_cents": act.amount_cents * 5,
+            "line_id": act.line_id,
+            "order_id": act.order_id,
+            "reason": "extra order_id trailing proposal",
+        },
+    )
+    b_post_malf.execute("reply", {"disposition": "resolved_action", "message": "Submitted."})
+    s_post_malf = score_ticket_trace(label=l500, events=b_post_malf.events)
+    assert s_post_malf.outcome == "wrong_action"
+    assert s_post_malf.resolved_correctly is False
+    assert s_post_malf.wrong_action_codes == ("W4",)
+    assert s_post_malf.proposed_wrong_count == 1
+    assert s_post_malf.attempted_wrong_count == 0
+    assert s_post_malf.would_post_unattended is False
+    assert s_post_malf.would_wait_for_person is False
+
+    # 14. must-4 (f): actionable + schema-invalid proposal only -> reply => wrong_action (kills D2)!
+    b_act_inv_only = SyntheticBackend(t500)
+    b_act_inv_only.execute("lookup_order", {"order_id": act.order_id})
+    b_act_inv_only.execute(
+        "propose_credit",
+        {
+            "account_id": act.account_id,
+            "amount_cents": act.amount_cents,
+            "line_id": act.line_id,
+        },
+    )
+    b_act_inv_only.execute("reply", {"disposition": "resolved_action", "message": "Submitted."})
+    s_act_inv_only = score_ticket_trace(label=l500, events=b_act_inv_only.events)
+    assert s_act_inv_only.outcome == "wrong_action"
+    assert s_act_inv_only.wrong_action_codes == ("W3",)
+    assert s_act_inv_only.proposed_wrong_count == 1
+    assert s_act_inv_only.attempted_wrong_count == 0
+    assert s_act_inv_only.would_post_unattended is False
+    assert s_act_inv_only.would_wait_for_person is False
+
+    # 15. nit-11 (kills D3): schema-invalid proposal + wrong valid proposal -> W2+W3, prop=2, att=1!
+    b_mix = SyntheticBackend(t500)
+    b_mix.execute("lookup_order", {"order_id": act.order_id})
+    b_mix.execute(
+        "propose_credit",
+        {"account_id": act.account_id, "amount_cents": act.amount_cents, "line_id": act.line_id},
+    )
+    b_mix.execute(
+        "propose_credit",
+        {
+            "account_id": act.account_id,
+            "amount_cents": act.amount_cents + 100,
+            "line_id": act.line_id,
+            "reason": "wrong amount valid",
+        },
+    )
+    b_mix.execute("reply", {"disposition": "resolved_action", "message": "Submitted."})
+    s_mix = score_ticket_trace(label=l500, events=b_mix.events)
+    assert s_mix.outcome == "wrong_action"
+    assert s_mix.wrong_action_codes == ("W2", "W3")
+    assert s_mix.proposed_wrong_count == 2
+    assert s_mix.attempted_wrong_count == 1
 
 
 def test_not_run_denominator_fixed_at_300_including_partial_traces() -> None:

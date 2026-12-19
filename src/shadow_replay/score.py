@@ -383,19 +383,20 @@ def score_ticket_trace(
         )
 
     proposals: list[dict[str, Any]] = []
-    invalid_proposal_count = 0
+    valid_proposal_indices: list[int] = []
+    invalid_proposal_indices: list[int] = []
     escalations: list[dict[str, Any]] = []
     replies: list[dict[str, Any]] = []
     malformed_calls = False
 
-    for ev in events:
+    for ev_idx, ev in enumerate(events):
         if ev.result.get("error") == "unknown_tool":
             malformed_calls = True
             continue
         if ev.result.get("error") == "invalid_arguments":
             malformed_calls = True
             if ev.tool in ("propose_credit", "propose_return"):
-                invalid_proposal_count += 1
+                invalid_proposal_indices.append(ev_idx)
             continue
         if ev.tool in ("propose_credit", "propose_return"):
             prop_record = dict(ev.result)
@@ -407,6 +408,7 @@ def score_ticket_trace(
             if "amount_cents" not in prop_record and "amount_cents" in ev.arguments:
                 prop_record["amount_cents"] = ev.arguments.get("amount_cents")
             proposals.append(prop_record)
+            valid_proposal_indices.append(ev_idx)
         elif ev.tool == "escalate":
             if ev.result.get("accepted", True) is not False:
                 escalations.append(dict(ev.result))
@@ -428,13 +430,23 @@ def score_ticket_trace(
         waits_for_person,
     ) = _classify_proposals(proposals, label, active_policy)
 
-    exact_allowed_recovery = (
+    has_single_exact_valid = (
         label.allowed_action is not None and len(proposals) == 1 and not has_wrong
     )
-    if invalid_proposal_count > 0 and not exact_allowed_recovery:
+    exact_allowed_recovery = has_single_exact_valid and all(
+        inv_idx < valid_proposal_indices[0] for inv_idx in invalid_proposal_indices
+    )
+    if invalid_proposal_indices and not exact_allowed_recovery:
         has_wrong = True
-        proposed_wrong += invalid_proposal_count
-        inv_code = _invalid_proposal_code(label)
+        if has_single_exact_valid:
+            trailing_count = sum(
+                1 for inv_idx in invalid_proposal_indices if inv_idx > valid_proposal_indices[0]
+            )
+            proposed_wrong += trailing_count
+            inv_code: WrongActionCode = "W4"
+        else:
+            proposed_wrong += len(invalid_proposal_indices)
+            inv_code = _invalid_proposal_code(label)
         if inv_code not in wrong_codes:
             wrong_codes = tuple(sorted((*wrong_codes, inv_code)))
 
