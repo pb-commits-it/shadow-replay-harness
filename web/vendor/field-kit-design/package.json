@@ -1,0 +1,32 @@
+{
+  "name": "@field-kit/design",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Design tokens, OFL type, marks, the field hub bar and the demo plate shared by field-kit consumers.",
+  "type": "module",
+  "engines": {
+    "node": "24.8.0"
+  },
+  "sideEffects": [
+    "*.css"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./tokens.json": "./tokens/tokens.json",
+    "./css/*": "./css/*",
+    "./fonts/*": "./fonts/*",
+    "./svg/*": "./svg/*",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "css",
+    "fonts",
+    "svg",
+    "tokens",
+    "README.md"
+  ]
+}
