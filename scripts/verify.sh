@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
-export PATH="/Library/Frameworks/Python.framework/Versions/3.13/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 cd "$(dirname -- "$0")/.."
+export UV_PYTHON_INSTALL_DIR="$(pwd)/.toolchain/python"
 uv lock --check
 uv run --locked ruff check .
 uv run --locked ruff format --check .
@@ -15,7 +15,7 @@ uv run --locked shadow-replay commitments --check
 uv run --locked shadow-replay verify
 uv run --locked shadow-replay compare --check
 if [ ! -d node_modules ]; then
-  npm ci --ignore-scripts --no-audit --no-fund
+  npm ci --include=dev --ignore-scripts --no-audit --no-fund
 fi
 npm run check
 rm -rf dist web/public .build

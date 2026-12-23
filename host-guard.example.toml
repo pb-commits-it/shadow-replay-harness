@@ -1,0 +1,20 @@
+# Local host resource guard template.
+# Copy to host-guard.local.toml (gitignored) on a recording host to enable local checks.
+# When host-guard.local.toml is absent, all host-specific schedule and floor checks are disabled.
+
+[guard]
+enabled = false
+# Optional path to a local pause-signal file; when present on disk, execution pauses cleanly.
+pause_signal_file = ""
+# Optional minimum MemAvailable floor in MiB (0 disables the memory floor check).
+min_mem_available_mib = 0
+# Require /proc/meminfo when min_mem_available_mib > 0.
+require_meminfo = false
+
+[maintenance_window]
+enabled = false
+# Replace with an IANA timezone identifier (Area/Location) when maintenance_window.enabled = true.
+timezone = "Area/Location"
+# Replace with 24-hour local window boundaries (HH:MM) when maintenance_window.enabled = true.
+start = "HH:MM"
+end = "HH:MM"

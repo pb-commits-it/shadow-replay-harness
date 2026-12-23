@@ -40,8 +40,11 @@ def main() -> int:
         output.chmod(0o755)
         print("PASS")
         return 0
-    except (OSError, ValueError, KeyError, tarfile.TarError):
-        print("FAIL")
+    except (OSError, ValueError, KeyError, tarfile.TarError) as error:
+        print(
+            f"FAIL: could not install pinned gitleaks scanner ({error}). "
+            "Fix: check network access to github.com/gitleaks/gitleaks and verify toolchain/gitleaks.json."
+        )
         return 1
 
 

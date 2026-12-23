@@ -18,7 +18,8 @@ Operations needs to know how open-weights models that fit one 12 GB RTX 5070 com
 3. **Paired cluster-bootstrap comparison (`D7`):**
    - `replay.comparison.v1` computes paired 95% cluster-bootstrap intervals for every rate difference across the three models over the shared scenario clusters; `excludes_zero` is `true` only when the paired interval excludes `0`.
 4. **Recording host safety guard (Slice 7):**
-   - Validates `127.0.0.1` loopback health URLs before server start, wraps server start/readiness polling/execution in an exception-safe `try/finally` stop hook, pauses before the `02:45–05:20 America/Chicago` backup window (using DST-safe UTC horizon math at ticket boundaries while allowing already-started tickets to finish turns up to the hard `02:45` cutoff), pauses when `MemAvailable < 20 GiB`, and pauses when a card hand-back signal file is present.
+   - Validates `127.0.0.1` loopback health URLs before server start and wraps server start/readiness polling/execution in an exception-safe `try/finally` stop hook.
+   - Host-specific pause triggers are configured in gitignored `host-guard.local.toml` (with neutral `host-guard.example.toml` committed; disabled when `host-guard.local.toml` is absent): an optional pause-signal file, an optional local maintenance window in a configured IANA timezone (using DST-safe UTC horizon math at ticket boundaries while allowing already-started tickets to finish turns up to the hard window start), and an optional `MemAvailable` floor.
 
 ## Consequences
 

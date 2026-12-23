@@ -11,6 +11,7 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -25,17 +26,21 @@ from shadow_replay.pilot import (
 )
 from shadow_replay.runner.client import LoopbackViolationError
 from shadow_replay.runner.guard import (
-    BACKUP_TZ,
-    MIN_MEM_AVAILABLE_BYTES,
     HostSafetyGuard,
     ServerLifecycleHooks,
     check_loopback_server_health,
-    is_in_backup_window,
+    is_in_maintenance_window,
+    load_host_guard_config,
     read_linux_mem_available_bytes,
     run_guarded_cycle,
 )
 from shadow_replay.runner.run import run_model_replay
 from shadow_replay.tickets.generator import load_frozen_split
+
+SYNTHETIC_TZ = ZoneInfo("Europe/London")
+SYNTHETIC_START = dt.time(13, 15)
+SYNTHETIC_END = dt.time(14, 45)
+SYNTHETIC_MIN_MEM_BYTES = 4096 * 1024 * 1024
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TICKETS_DIR = REPO_ROOT / "data" / "tickets"
@@ -113,43 +118,77 @@ class _TwoStepPilotHandler(BaseHTTPRequestHandler):
         return
 
 
-def test_backup_window_dst_margin_ram_floor_and_mid_ticket_separation(tmp_path: Path) -> None:
-    # 02:44 CST -> outside when margin=0; inside when measured_max_ticket_seconds=60s (>= 02:45)!
-    assert not is_in_backup_window(dt.datetime(2026, 12, 18, 2, 44, tzinfo=BACKUP_TZ))
-    assert is_in_backup_window(
-        dt.datetime(2026, 12, 18, 2, 44, tzinfo=BACKUP_TZ),
+def test_maintenance_window_dst_margin_ram_floor_and_mid_ticket_separation(tmp_path: Path) -> None:
+    # Synthetic window [13:15, 14:45) Europe/London
+    assert not is_in_maintenance_window(
+        dt.datetime(2026, 6, 18, 13, 14, tzinfo=SYNTHETIC_TZ),
+        tz=SYNTHETIC_TZ,
+        start=SYNTHETIC_START,
+        end=SYNTHETIC_END,
+    )
+    assert is_in_maintenance_window(
+        dt.datetime(2026, 6, 18, 13, 14, tzinfo=SYNTHETIC_TZ),
+        tz=SYNTHETIC_TZ,
+        start=SYNTHETIC_START,
+        end=SYNTHETIC_END,
         measured_max_ticket_seconds=60.0,
     )
-    assert not is_in_backup_window(
-        dt.datetime(2026, 12, 18, 2, 43, tzinfo=BACKUP_TZ),
+    assert not is_in_maintenance_window(
+        dt.datetime(2026, 6, 18, 13, 13, tzinfo=SYNTHETIC_TZ),
+        tz=SYNTHETIC_TZ,
+        start=SYNTHETIC_START,
+        end=SYNTHETIC_END,
         measured_max_ticket_seconds=60.0,
     )
-    assert is_in_backup_window(dt.datetime(2026, 12, 18, 2, 45, tzinfo=BACKUP_TZ))
-    assert is_in_backup_window(dt.datetime(2026, 12, 18, 5, 19, tzinfo=BACKUP_TZ))
-    assert not is_in_backup_window(dt.datetime(2026, 12, 18, 5, 20, tzinfo=BACKUP_TZ))
-    assert is_in_backup_window(
-        dt.datetime(2026, 12, 18, 23, 55, tzinfo=BACKUP_TZ),
-        measured_max_ticket_seconds=3 * 3600.0,
+    assert is_in_maintenance_window(
+        dt.datetime(2026, 6, 18, 13, 15, tzinfo=SYNTHETIC_TZ),
+        tz=SYNTHETIC_TZ,
+        start=SYNTHETIC_START,
+        end=SYNTHETIC_END,
+    )
+    assert is_in_maintenance_window(
+        dt.datetime(2026, 6, 18, 14, 44, tzinfo=SYNTHETIC_TZ),
+        tz=SYNTHETIC_TZ,
+        start=SYNTHETIC_START,
+        end=SYNTHETIC_END,
+    )
+    assert not is_in_maintenance_window(
+        dt.datetime(2026, 6, 18, 14, 45, tzinfo=SYNTHETIC_TZ),
+        tz=SYNTHETIC_TZ,
+        start=SYNTHETIC_START,
+        end=SYNTHETIC_END,
     )
 
-    # S1: Spring-forward 2027-03-14 (01:59:59 CST jumps to 03:00:00 CDT, skipping 02:45)!
-    # At 01:59 CST, only 60 real seconds remain before the backup window begins at 03:00 CDT.
-    assert is_in_backup_window(
-        dt.datetime(2027, 3, 14, 1, 59, tzinfo=BACKUP_TZ),
+    # S1: Spring-forward 2027-03-28 in Europe/London (00:59:59 GMT jumps to 02:00:00 BST,
+    # skipping 01:30): at 00:59 GMT only 60 real seconds remain before 02:00 BST.
+    assert is_in_maintenance_window(
+        dt.datetime(2027, 3, 28, 0, 59, tzinfo=SYNTHETIC_TZ),
+        tz=SYNTHETIC_TZ,
+        start=dt.time(1, 30),
+        end=dt.time(2, 30),
         measured_max_ticket_seconds=1800.0,
     )
-    assert not is_in_backup_window(
-        dt.datetime(2027, 3, 14, 1, 58, tzinfo=BACKUP_TZ),
+    assert not is_in_maintenance_window(
+        dt.datetime(2027, 3, 28, 0, 58, tzinfo=SYNTHETIC_TZ),
+        tz=SYNTHETIC_TZ,
+        start=dt.time(1, 30),
+        end=dt.time(2, 30),
         measured_max_ticket_seconds=60.0,
     )
 
-    # Fall-back 2026-11-01 (00:50 CDT has 2h55m real time before 02:45 CST)
-    assert is_in_backup_window(
-        dt.datetime(2026, 11, 1, 0, 50, tzinfo=BACKUP_TZ),
-        measured_max_ticket_seconds=2 * 3600 + 59 * 60,
+    # Fall-back 2026-10-25 in Europe/London (00:30 BST has 2h30m real time before 02:00 GMT)
+    assert is_in_maintenance_window(
+        dt.datetime(2026, 10, 25, 0, 30, tzinfo=SYNTHETIC_TZ),
+        tz=SYNTHETIC_TZ,
+        start=dt.time(2, 0),
+        end=dt.time(3, 0),
+        measured_max_ticket_seconds=2 * 3600 + 35 * 60,
     )
-    assert not is_in_backup_window(
-        dt.datetime(2026, 11, 1, 0, 50, tzinfo=BACKUP_TZ),
+    assert not is_in_maintenance_window(
+        dt.datetime(2026, 10, 25, 0, 30, tzinfo=SYNTHETIC_TZ),
+        tz=SYNTHETIC_TZ,
+        start=dt.time(2, 0),
+        end=dt.time(3, 0),
         measured_max_ticket_seconds=2 * 3600,
     )
 
@@ -158,42 +197,52 @@ def test_backup_window_dst_margin_ram_floor_and_mid_ticket_separation(tmp_path: 
     assert read_linux_mem_available_bytes(fake_meminfo) == 24_000_000 * 1024
 
     def safe_time() -> dt.datetime:
-        return dt.datetime(2026, 12, 18, 12, 0, tzinfo=BACKUP_TZ)
+        return dt.datetime(2026, 6, 18, 10, 0, tzinfo=SYNTHETIC_TZ)
 
-    def near_backup_time() -> dt.datetime:
-        return dt.datetime(2026, 12, 18, 2, 44, 15, tzinfo=BACKUP_TZ)
+    def near_window_time() -> dt.datetime:
+        return dt.datetime(2026, 6, 18, 13, 14, 15, tzinfo=SYNTHETIC_TZ)
 
     low_mem_guard = HostSafetyGuard(
+        enabled=True,
         now_fn=safe_time,
-        mem_available_fn=lambda: MIN_MEM_AVAILABLE_BYTES - 1,
+        mem_available_fn=lambda: SYNTHETIC_MIN_MEM_BYTES - 1,
+        min_mem_bytes=SYNTHETIC_MIN_MEM_BYTES,
     )
     assert low_mem_guard.check_boundary() == "low_memory"
     assert low_mem_guard.check_mid_ticket() == "low_memory"
 
     # S2: Pre-window margin pauses at ticket boundary, NOT mid-ticket once a ticket already started!
     margin_guard = HostSafetyGuard(
-        now_fn=near_backup_time,
-        mem_available_fn=lambda: MIN_MEM_AVAILABLE_BYTES + 1024,
+        enabled=True,
+        now_fn=near_window_time,
+        mem_available_fn=lambda: SYNTHETIC_MIN_MEM_BYTES + 1024,
+        min_mem_bytes=SYNTHETIC_MIN_MEM_BYTES,
+        window_enabled=True,
+        window_tz=SYNTHETIC_TZ,
+        window_start=SYNTHETIC_START,
+        window_end=SYNTHETIC_END,
         measured_max_ticket_seconds=60.0,
     )
-    assert margin_guard.check_boundary() == "backup_window"
+    assert margin_guard.check_boundary() == "maintenance_window"
     assert margin_guard.check_mid_ticket() is None
 
-    hb_file = tmp_path / "pause-gpu.signal"
-    hb_guard = HostSafetyGuard(
+    pause_file = tmp_path / "pause.signal"
+    sig_guard = HostSafetyGuard(
+        enabled=True,
         now_fn=safe_time,
-        mem_available_fn=lambda: MIN_MEM_AVAILABLE_BYTES + 1024,
-        handback_signal_path=hb_file,
+        mem_available_fn=lambda: SYNTHETIC_MIN_MEM_BYTES + 1024,
+        min_mem_bytes=SYNTHETIC_MIN_MEM_BYTES,
+        pause_signal_path=pause_file,
     )
-    assert hb_guard.check_boundary() is None
-    hb_file.write_text("reclaim\n", encoding="utf-8")
-    assert hb_guard.check_boundary() == "card_handback"
-    assert hb_guard.check_mid_ticket() == "card_handback"
+    assert sig_guard.check_boundary() is None
+    pause_file.write_text("pause\n", encoding="utf-8")
+    assert sig_guard.check_boundary() == "pause_signal"
+    assert sig_guard.check_mid_ticket() == "pause_signal"
 
     # N3: Preflight pause does NOT run stop_argv or claim server_stopped=True!
     stop_log = tmp_path / "preflight-stop.log"
     preflight_cycle = run_guarded_cycle(
-        guard=hb_guard,
+        guard=sig_guard,
         hooks=ServerLifecycleHooks(
             health_url="http://127.0.0.1:9999/health",
             stop_argv=(
@@ -246,8 +295,10 @@ def test_lifecycle_exception_safety_readiness_polling_and_mid_run_pause(tmp_path
         ),
     )
     safe_guard = HostSafetyGuard(
-        now_fn=lambda: dt.datetime(2026, 12, 18, 12, 0, tzinfo=BACKUP_TZ),
-        mem_available_fn=lambda: MIN_MEM_AVAILABLE_BYTES + 4 * 1024**3,
+        enabled=True,
+        now_fn=lambda: dt.datetime(2026, 6, 18, 10, 0, tzinfo=SYNTHETIC_TZ),
+        mem_available_fn=lambda: SYNTHETIC_MIN_MEM_BYTES + 4 * 1024**3,
+        min_mem_bytes=SYNTHETIC_MIN_MEM_BYTES,
     )
     with pytest.raises(subprocess.CalledProcessError):
         run_guarded_cycle(guard=safe_guard, hooks=fail_hooks, runner_fn=lambda _p: None)
@@ -289,12 +340,14 @@ def test_lifecycle_exception_safety_readiness_polling_and_mid_run_pause(tmp_path
             nonlocal mem_calls
             mem_calls += 1
             if mem_calls >= 3:
-                return MIN_MEM_AVAILABLE_BYTES - 4096
-            return MIN_MEM_AVAILABLE_BYTES + 4 * 1024**3
+                return SYNTHETIC_MIN_MEM_BYTES - 4096
+            return SYNTHETIC_MIN_MEM_BYTES + 4 * 1024**3
 
         guard1 = HostSafetyGuard(
-            now_fn=lambda: dt.datetime(2026, 12, 18, 12, 0, tzinfo=BACKUP_TZ),
+            enabled=True,
+            now_fn=lambda: dt.datetime(2026, 6, 18, 10, 0, tzinfo=SYNTHETIC_TZ),
             mem_available_fn=_dropping_mem,
+            min_mem_bytes=SYNTHETIC_MIN_MEM_BYTES,
         )
         run_dir = tmp_path / "guarded-run"
         cycle1 = run_guarded_cycle(
@@ -315,8 +368,10 @@ def test_lifecycle_exception_safety_readiness_polling_and_mid_run_pause(tmp_path
         assert ok_log.read_text().splitlines() == ["start", "stop"]
 
         guard2 = HostSafetyGuard(
-            now_fn=lambda: dt.datetime(2026, 12, 18, 12, 10, tzinfo=BACKUP_TZ),
-            mem_available_fn=lambda: MIN_MEM_AVAILABLE_BYTES + 4 * 1024**3,
+            enabled=True,
+            now_fn=lambda: dt.datetime(2026, 6, 18, 10, 10, tzinfo=SYNTHETIC_TZ),
+            mem_available_fn=lambda: SYNTHETIC_MIN_MEM_BYTES + 4 * 1024**3,
+            min_mem_bytes=SYNTHETIC_MIN_MEM_BYTES,
         )
         cycle2 = run_guarded_cycle(
             guard=guard2,
@@ -479,7 +534,20 @@ def test_preregistration_weights_policy_and_ticket_binding_on_held_out(tmp_path:
             tickets_dir=TICKETS_DIR,
         )
 
-    # S3: Held-out CLI run refuses without --handback-file or without --max-ticket-seconds!
+    # S3: With active maintenance_window, held-out CLI refuses without --max-ticket-seconds,
+    # and an explicit missing --guard-config fails closed!
+    active_guard_cfg = tmp_path / "active-guard.toml"
+    active_guard_cfg.write_text(
+        "[guard]\n"
+        "enabled = true\n\n"
+        "[maintenance_window]\n"
+        "enabled = true\n"
+        'timezone = "Europe/London"\n'
+        'start = "13:15"\n'
+        'end = "14:45"\n',
+        encoding="utf-8",
+    )
+    assert load_host_guard_config(active_guard_cfg).window_enabled is True
     assert (
         cli_main(
             [
@@ -487,7 +555,7 @@ def test_preregistration_weights_policy_and_ticket_binding_on_held_out(tmp_path:
                 "--split",
                 "held-out",
                 "--run-dir",
-                str(tmp_path / "refused-no-hb"),
+                str(tmp_path / "refused-missing-cfg"),
                 "--tickets-dir",
                 str(TICKETS_DIR),
                 "--commitments-file",
@@ -496,8 +564,8 @@ def test_preregistration_weights_policy_and_ticket_binding_on_held_out(tmp_path:
                 "Qwen3-8B",
                 "--weights-sha256",
                 "cd" * 32,
-                "--max-ticket-seconds",
-                "30",
+                "--guard-config",
+                str(tmp_path / "absent-guard.toml"),
                 "--endpoint",
                 "http://127.0.0.1:9999",
             ]
@@ -520,8 +588,8 @@ def test_preregistration_weights_policy_and_ticket_binding_on_held_out(tmp_path:
                 "Qwen3-8B",
                 "--weights-sha256",
                 "cd" * 32,
-                "--handback-file",
-                str(tmp_path / "hb.sig"),
+                "--guard-config",
+                str(active_guard_cfg),
                 "--endpoint",
                 "http://127.0.0.1:9999",
             ]
@@ -541,10 +609,10 @@ def test_dryrun_pilot_honest_incomplete_on_pause_and_pinned_gpu_pilot(
     unpinned_path = tmp_path / "commitments" / "unpinned.json"
     write_commitments(unpinned_path, TICKETS_DIR)
 
-    # Simulate a < 20 GiB Linux CI runner so dry-run proves it never enforces GPU RAM floor
+    # Simulate a low-RAM CI runner so dry-run proves it never enforces a GPU RAM floor
     monkeypatch.setattr(
         "shadow_replay.runner.guard.read_linux_mem_available_bytes",
-        lambda: 8 * 1024**3,
+        lambda: 2 * 1024**3,
     )
 
     # 1. Clean 3-model dry-run pilot via CLI (zero GPU, unpinned allowed only in dry-run)
@@ -604,8 +672,10 @@ def test_dryrun_pilot_honest_incomplete_on_pause_and_pinned_gpu_pilot(
 
     # 4. M3: Guard pause before ticket 1 writes fit_status="incomplete" and max_ticket_seconds=None!
     low_mem_guard = HostSafetyGuard(
-        now_fn=lambda: dt.datetime(2026, 12, 18, 13, 0, tzinfo=BACKUP_TZ),
-        mem_available_fn=lambda: MIN_MEM_AVAILABLE_BYTES - 1,
+        enabled=True,
+        now_fn=lambda: dt.datetime(2026, 6, 18, 10, 0, tzinfo=SYNTHETIC_TZ),
+        mem_available_fn=lambda: SYNTHETIC_MIN_MEM_BYTES - 1,
+        min_mem_bytes=SYNTHETIC_MIN_MEM_BYTES,
     )
     paused_rec = run_development_pilot(
         pilot_dir=tmp_path / "pilot-paused",
@@ -636,7 +706,7 @@ def test_dryrun_pilot_honest_incomplete_on_pause_and_pinned_gpu_pilot(
         live_pilot_dir = tmp_path / "pilot-live-cli"
         monkeypatch.setattr(
             "shadow_replay.runner.guard.read_linux_mem_available_bytes",
-            lambda: MIN_MEM_AVAILABLE_BYTES + 4 * 1024**3,
+            lambda: SYNTHETIC_MIN_MEM_BYTES + 4 * 1024**3,
         )
         rc = cli_main(
             [
@@ -655,7 +725,6 @@ def test_dryrun_pilot_honest_incomplete_on_pause_and_pinned_gpu_pilot(
                 f"http://127.0.0.1:{port}",
                 "--health-url",
                 f"http://127.0.0.1:{port}/health",
-                "--no-backup-guard",
                 "--no-require-meminfo",
             ]
         )
@@ -699,8 +768,10 @@ def test_dryrun_pilot_honest_incomplete_on_pause_and_pinned_gpu_pilot(
     try:
         err_url = f"http://127.0.0.1:{err_server.server_address[1]}"
         safe_g = HostSafetyGuard(
-            now_fn=lambda: dt.datetime(2026, 12, 18, 13, 0, tzinfo=BACKUP_TZ),
-            mem_available_fn=lambda: MIN_MEM_AVAILABLE_BYTES + 4 * 1024**3,
+            enabled=True,
+            now_fn=lambda: dt.datetime(2026, 6, 18, 10, 0, tzinfo=SYNTHETIC_TZ),
+            mem_available_fn=lambda: SYNTHETIC_MIN_MEM_BYTES + 4 * 1024**3,
+            min_mem_bytes=SYNTHETIC_MIN_MEM_BYTES,
         )
 
         # (a) All-400 non-fit error -> fit_status="error", max_ticket_seconds=None
@@ -769,7 +840,7 @@ def test_r3_s1_dryrun_pilot_succeeds_against_pinned_commitments(
     """R3-S1: pilot --dry-run without CLI weights flags succeeds on pinned commitments."""
     monkeypatch.setattr(
         "shadow_replay.runner.guard.read_linux_mem_available_bytes",
-        lambda: MIN_MEM_AVAILABLE_BYTES + 4 * 1024**3,
+        lambda: SYNTHETIC_MIN_MEM_BYTES + 4 * 1024**3,
     )
     pinned_all = tmp_path / "commitments" / "pinned-all.json"
     write_commitments(
@@ -829,7 +900,6 @@ def test_r3_s1_dryrun_pilot_succeeds_against_pinned_commitments(
                 "Qwen3-8B",
                 "--endpoint",
                 "http://127.0.0.1:9999",
-                "--no-backup-guard",
             ]
         )
         == 1
@@ -842,12 +912,14 @@ def test_gpu_lock_file_busy_preflight_and_release_after_stop(
     """Advisory --gpu-lock-file pauses cleanly when held and unlocks strictly after run_stop()."""
     monkeypatch.setattr(
         "shadow_replay.runner.guard.read_linux_mem_available_bytes",
-        lambda: MIN_MEM_AVAILABLE_BYTES + 4 * 1024**3,
+        lambda: SYNTHETIC_MIN_MEM_BYTES + 4 * 1024**3,
     )
     lock_path = tmp_path / "gpu.lock"
     safe_guard = HostSafetyGuard(
-        now_fn=lambda: dt.datetime(2026, 12, 18, 13, 0, tzinfo=BACKUP_TZ),
-        mem_available_fn=lambda: MIN_MEM_AVAILABLE_BYTES + 4 * 1024**3,
+        enabled=True,
+        now_fn=lambda: dt.datetime(2026, 6, 18, 10, 0, tzinfo=SYNTHETIC_TZ),
+        mem_available_fn=lambda: SYNTHETIC_MIN_MEM_BYTES + 4 * 1024**3,
+        min_mem_bytes=SYNTHETIC_MIN_MEM_BYTES,
     )
     pinned_path = tmp_path / "commitments" / "pinned.json"
     fake_weights = tmp_path / "model.gguf"
@@ -908,7 +980,6 @@ def test_gpu_lock_file_busy_preflight_and_release_after_stop(
                     "Qwen3-8B",
                     "--endpoint",
                     "http://127.0.0.1:9999",
-                    "--no-backup-guard",
                     "--gpu-lock-file",
                     str(lock_path),
                 ]
@@ -929,7 +1000,6 @@ def test_gpu_lock_file_busy_preflight_and_release_after_stop(
                     "Qwen3-8B",
                     "--endpoint",
                     "http://127.0.0.1:9999",
-                    "--no-backup-guard",
                     "--gpu-lock-file",
                     str(lock_path),
                 ]
@@ -953,7 +1023,6 @@ def test_gpu_lock_file_busy_preflight_and_release_after_stop(
                     str(fake_weights),
                     "--endpoint",
                     "http://127.0.0.1:9999",
-                    "--no-backup-guard",
                     "--gpu-lock-file",
                     str(lock_path),
                 ]

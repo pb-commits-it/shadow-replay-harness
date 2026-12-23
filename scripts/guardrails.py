@@ -42,7 +42,7 @@ CHECK = "arguments"
 REVISION: str | None = None
 FAILURE: str | None = None
 FORBIDDEN = re.compile(
-    r"(?:^|/)(?:\.env(?:\..*)?|id_(?:rsa|ed25519)|credentials(?:\..*)?|"
+    r"(?:^|/)(?:\.env(?:\..*)?|host-guard\.local\.toml|id_(?:rsa|ed25519)|credentials(?:\..*)?|"
     r"secrets?(?:\..*)?|private|raw-runs)(?:/|$)|\.(?:pem|key|p12|pfx)$",
     re.I,
 )

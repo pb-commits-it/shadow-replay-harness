@@ -10,7 +10,7 @@
     "DEFAULT_WAL_SYNCHRONOUS=2"
   ],
   "standalone_build": "20260114",
-  "uv": "0.9.26",
+  "uv": ">=0.9.26,<0.11.0",
   "node": "24.8.0",
   "node_role": "build-only",
   "npm": "11.6.0"

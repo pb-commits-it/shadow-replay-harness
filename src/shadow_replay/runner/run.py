@@ -546,7 +546,12 @@ def run_model_replay(
                     else (
                         "guard_pause"
                         if o_reason
-                        in {"low_memory", "card_handback", "backup_window", "meminfo_unavailable"}
+                        in {
+                            "low_memory",
+                            "pause_signal",
+                            "maintenance_window",
+                            "meminfo_unavailable",
+                        }
                         else "server_fault"
                     )
                 )

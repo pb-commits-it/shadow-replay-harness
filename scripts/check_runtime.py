@@ -77,8 +77,11 @@ def main() -> int:
             args.output.write_text(json.dumps(receipt, indent=2) + "\n")
         print("PASS")
         return 0
-    except (OSError, ValueError, KeyError, sqlite3.Error):
-        print("FAIL")
+    except (OSError, ValueError, KeyError, sqlite3.Error) as error:
+        print(
+            f"FAIL: {error}. Fix: run 'scripts/setup.sh' to install the pinned standalone Python "
+            f"runtime matching {args.pin}."
+        )
         return 1
 
 

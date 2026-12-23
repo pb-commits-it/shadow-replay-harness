@@ -108,14 +108,14 @@ uv run --locked shadow-replay pilot \
   --weights-file models/Qwen3-8B-Q4_K_M.gguf \
   --pilot-dir runs/pilot-qwen3-8b
 
-# 4. Full 300-ticket held-out replay with pause/resume journal and host safety guard
+# 4. Full 300-ticket held-out replay with pause/resume journal and optional local host guard
+# (copy host-guard.example.toml to gitignored host-guard.local.toml to enable local host guards)
 uv run --locked shadow-replay guard \
   --split held-out \
   --endpoint http://127.0.0.1:18080 \
   --model Qwen3-8B \
   --weights-file models/Qwen3-8B-Q4_K_M.gguf \
   --server-build "llama.cpp/0.4.1-dev-26394b4" \
-  --handback-file runs/pause-gpu.signal \
   --max-ticket-seconds 6 \
   --run-dir runs/held-out-qwen3-8b
 
