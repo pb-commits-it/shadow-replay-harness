@@ -188,7 +188,7 @@
           }
         },
         {
-          "run": "npm ci --ignore-scripts --no-audit --no-fund\nnpm run test\nnpm run build\nnpm run verify:ui"
+          "run": "npm ci --include=dev --ignore-scripts --no-audit --no-fund\nnpm run test\nnpm run build\nnpm run verify:ui"
         }
       ]
     },
@@ -274,6 +274,44 @@
         },
         {
           "run": "uv run --locked --python \".toolchain/python/cpython-${FIELD_PYTHON}-linux-x86_64-gnu/bin/python3\" pytest"
+        }
+      ]
+    },
+    "security": {
+      "runs-on": "ubuntu-22.04",
+      "permissions": {
+        "contents": "read"
+      },
+      "steps": [
+        {
+          "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "with": {
+            "fetch-depth": 0,
+            "persist-credentials": false,
+            "ref": "${{ github.event.pull_request.head.sha || github.sha }}"
+          }
+        },
+        {
+          "uses": "astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff",
+          "with": {
+            "version": "0.9.26",
+            "enable-cache": false
+          }
+        },
+        {
+          "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+          "with": {
+            "node-version-file": ".node-version"
+          }
+        },
+        {
+          "run": "python3 scripts/install_gitleaks.py\necho \"$PWD/.toolchain/bin\" >> \"$GITHUB_PATH\"\n.toolchain/bin/gitleaks git --redact --exit-code 1 --no-banner .\n.toolchain/bin/gitleaks dir --redact --exit-code 1 --no-banner ."
+        },
+        {
+          "run": "mkdir -p .build\nuv export --frozen --no-emit-project --no-emit-package field-kit -o .build/audit-requirements.txt\nuvx pip-audit --progress-spinner off --disable-pip -r .build/audit-requirements.txt\nuvx pip-audit --progress-spinner off --disable-pip -r toolchain/font-requirements.txt\nrm -rf .build"
+        },
+        {
+          "run": "npm audit --omit=dev --audit-level=high"
         }
       ]
     }

@@ -79,6 +79,7 @@ def test_workflow_policy_and_clean_clone_job() -> None:
         "policy",
         "attribution-identity",
         "secret-scan",
+        "security",
         "lint",
         "types",
         "tests",

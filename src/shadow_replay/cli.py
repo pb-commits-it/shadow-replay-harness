@@ -36,6 +36,7 @@ from shadow_replay.pilot import run_development_pilot, run_dryrun_pilot_suite
 from shadow_replay.runner.guard import (
     HostSafetyGuard,
     ServerLifecycleHooks,
+    load_host_guard_config,
     release_gpu_lock,
     run_guarded_cycle,
     try_acquire_gpu_lock,
@@ -129,37 +130,40 @@ def _build_cli_guard(
     split: SplitName | None,
 ) -> HostSafetyGuard:
     max_sec = float(getattr(args, "max_ticket_seconds", 0.0))
-    no_bkp = bool(getattr(args, "no_backup_guard", False))
-    hb_raw = getattr(args, "handback_file", None)
-    handback = Path(hb_raw) if hb_raw else None
+    cfg_raw = getattr(args, "guard_config", None)
+    cfg_path = Path(cfg_raw) if cfg_raw else None
+    config = load_host_guard_config(cfg_path)
 
-    if split == "held-out":
-        if handback is None:
-            raise ArtifactError(
-                "Held-out replay requires --handback-file path for GPU hand-back signaling"
-            )
-        if not no_bkp and max_sec <= 0.0:
-            raise ArtifactError(
-                "Held-out replay requires positive --max-ticket-seconds from pilot receipt"
-            )
-        req_mem = bool(
-            getattr(args, "require_meminfo", False)
-            or not getattr(args, "no_require_meminfo", False)
-        )
-    else:
-        if getattr(args, "require_meminfo", False):
-            req_mem = True
-        elif getattr(args, "no_require_meminfo", False):
-            req_mem = False
-        else:
-            req_mem = sys.platform.startswith("linux")
-
-    return HostSafetyGuard(
-        handback_signal_path=handback,
-        enforce_backup_window=not no_bkp,
-        measured_max_ticket_seconds=max_sec,
-        require_meminfo=req_mem,
+    pause_raw = getattr(args, "pause_file", None)
+    pause_override = Path(pause_raw) if pause_raw else None
+    min_mem_mib_raw = getattr(args, "min_mem_mib", None)
+    min_mem_bytes_override = (
+        int(min_mem_mib_raw) * 1024 * 1024 if min_mem_mib_raw is not None else None
     )
+    if min_mem_bytes_override is not None and min_mem_bytes_override < 0:
+        raise ArtifactError("--min-mem-mib must be non-negative")
+
+    req_mem_override: bool | None = None
+    if getattr(args, "require_meminfo", False):
+        req_mem_override = True
+    elif getattr(args, "no_require_meminfo", False):
+        req_mem_override = False
+
+    guard = HostSafetyGuard.from_config(
+        config,
+        measured_max_ticket_seconds=max_sec,
+        pause_signal_override=pause_override,
+        min_mem_bytes_override=min_mem_bytes_override,
+        require_meminfo_override=req_mem_override,
+    )
+    if split == "held-out" and guard.window_enabled and max_sec <= 0.0:
+        raise ArtifactError(
+            "Held-out replay with an active maintenance_window requires positive "
+            "--max-ticket-seconds from pilot receipt"
+        )
+    if not guard.enabled:
+        print(f"note: {guard.status_message()}", file=sys.stderr)
+    return guard
 
 
 def _cmd_commitments(args: argparse.Namespace) -> int:
@@ -273,7 +277,12 @@ def _cmd_guard(args: argparse.Namespace) -> int:
         reason = guard.check_boundary()
         print(
             json.dumps(
-                {"clear": reason is None, "pause_reason": reason},
+                {
+                    "clear": reason is None,
+                    "enabled": guard.enabled,
+                    "message": guard.status_message(),
+                    "pause_reason": reason,
+                },
                 sort_keys=True,
             )
         )
@@ -627,10 +636,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--weights-sha256")
     p_run.add_argument("--weights-file")
     p_run.add_argument("--server-build")
-    p_run.add_argument("--handback-file")
+    p_run.add_argument("--guard-config")
+    p_run.add_argument("--pause-file")
+    p_run.add_argument("--min-mem-mib", type=int)
     p_run.add_argument("--gpu-lock-file")
     p_run.add_argument("--max-ticket-seconds", type=float, default=0.0)
-    p_run.add_argument("--no-backup-guard", action="store_true")
     p_run.add_argument("--require-meminfo", action="store_true")
     p_run.add_argument("--no-require-meminfo", action="store_true")
     p_run.set_defaults(func=_cmd_run)
@@ -646,10 +656,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_guard.add_argument("--weights-sha256")
     p_guard.add_argument("--weights-file")
     p_guard.add_argument("--server-build")
-    p_guard.add_argument("--handback-file")
+    p_guard.add_argument("--guard-config")
+    p_guard.add_argument("--pause-file")
+    p_guard.add_argument("--min-mem-mib", type=int)
     p_guard.add_argument("--gpu-lock-file")
     p_guard.add_argument("--max-ticket-seconds", type=float, default=0.0)
-    p_guard.add_argument("--no-backup-guard", action="store_true")
     p_guard.add_argument("--require-meminfo", action="store_true")
     p_guard.add_argument("--no-require-meminfo", action="store_true")
     p_guard.add_argument("--health-url")
@@ -665,11 +676,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_pilot.add_argument("--endpoint")
     p_pilot.add_argument("--weights-sha256")
     p_pilot.add_argument("--weights-file")
-    p_pilot.add_argument("--handback-file")
+    p_pilot.add_argument("--guard-config")
+    p_pilot.add_argument("--pause-file")
+    p_pilot.add_argument("--min-mem-mib", type=int)
     p_pilot.add_argument("--gpu-lock-file")
     p_pilot.add_argument("--max-ticket-seconds", type=float, default=0.0)
     p_pilot.add_argument("--dry-run", action="store_true")
-    p_pilot.add_argument("--no-backup-guard", action="store_true")
     p_pilot.add_argument("--require-meminfo", action="store_true")
     p_pilot.add_argument("--no-require-meminfo", action="store_true")
     p_pilot.add_argument("--health-url")

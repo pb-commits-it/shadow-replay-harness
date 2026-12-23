@@ -521,7 +521,6 @@ def test_two_hard_stops_record_not_run_attempt_with_reason_and_cli_exit_codes(
                 "Qwen3-8B",
                 "--endpoint",
                 url,
-                "--no-backup-guard",
             ]
         )
         # cli_main with 100 tickets against a 2-ticket run_meta.json fails closed (exit 1)!
@@ -561,7 +560,6 @@ def test_two_hard_stops_record_not_run_attempt_with_reason_and_cli_exit_codes(
                 "Qwen3-8B",
                 "--endpoint",
                 "http://127.0.0.1:9",
-                "--no-backup-guard",
             ]
         )
         assert rc_fault == 3

@@ -16,6 +16,7 @@ INSTALLED_KIT_SHA256: dict[str, str] = {
         "1ede8181d912a740d25b7eff4902a4089a77d5d026d8276deaca5f7f9a461e41"
     ),
     ".python-version": ("f01d748a75eb195e6fd73201279bfb23f09036ddd360eb3e9ff40ef042acbc8a"),
+    "host-guard.example.toml": ("6a27d279e787f4b7c58041eacf8c236e15a8001239b74ca2553c960cd0c9e6d0"),
     "python/fieldkit/binaries.py": (
         "8642cbe834f51ba9e5f3ef4d88e199c96398d022d1a407de3dee5a5b6186e085"
     ),
@@ -32,37 +33,40 @@ INSTALLED_KIT_SHA256: dict[str, str] = {
         "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356"
     ),
     "scripts/check_runtime.py": (
-        "01ee9d33f8f609e342180a25f82ddeca36371a1d14469705474f84f47708ee1b"
+        "ca6ef393d9bc01c654bb9f2b59ebbe2d0b2d97b87895e4232cc2f68b5c926750"
     ),
     "scripts/check_workflows.py": (
-        "c3daa5891f77343a5c7793bb9e777e0215c7ace00d410fedbee85103c790f33d"
+        "e91bd4ae4a5aade1f1714dca9f297b76d691fd90c01d0bdbc23622f2add349de"
     ),
     "scripts/ci_history.py": ("f3cfc8f26ff356f773825e077df4d48b1a999431d7fd0bf636d1a6c446c106c9"),
-    "scripts/guardrails.py": ("a3b1f9437cd585933d33cd0d80c6c31091f374be2f85ba77aeb52ab4dd7f39b5"),
+    "scripts/guardrails.py": ("3e264b0c3e8f87f3e22b2da17014e6768754d09b20463848d512c55dd9d3b847"),
     "scripts/install-guardrails.sh": (
         "4f7a44813db818d19d81eb76d07ef5ce02732f15ae71e0370b7d398da3297d88"
     ),
     "scripts/install_gitleaks.py": (
-        "dac99ea117e2691eb4c1857413f1cd1a9573c61412265fd853e27255086a71bd"
+        "e578668b74ccc7a9d3bc78b7eea821c49af5e317c4e5857c9b0276f3b4daaf02"
     ),
     "scripts/install_guardrails.py": (
-        "4e79477005dd6da9350563d7dc18ed186be8068d845437dc5fa5b3879dd5750c"
+        "17af6c4e576fdf5eb116e412ee6fda40ae5beee6e76e54da9eab6fc0b0780932"
+    ),
+    "scripts/maintainer-setup.sh": (
+        "7f678d076dd454f86b27f1f33c1efc755aebac2e72a10eac109bfff43494f2e1"
     ),
     "scripts/setup-guardrail-tools.sh": (
-        "5a4d5895e5c1087894f0d911fa6ec84f4dcb036484fb81ea54a6041e464ed379"
+        "8aa823a3e37b67e1639277ddc52ca07dd3718c31be251a236c52026b67996694"
     ),
-    "scripts/setup.sh": ("feac2747d0930b6bf2dd0903622314f198d975d69b024a904d6aeca899a22b5b"),
+    "scripts/setup.sh": ("1d1d364afb83edbb61f0b5524a07c4e40fd0368b840fa025ef0bccc47afaf2cb"),
     "toolchain/font-requirements.txt": (
-        "ad753a889eacfafa51af93c9e342015aae11da4e58f6d0d30549fe8299c0f535"
+        "cd6e117af7ce9fccd187982f00b987c7d3eeb354e035c749be376e19f6dc54fb"
     ),
     "toolchain/gitleaks.json": ("9452e200a52f8abc96799343ba8842f787e74cd932f8fd6fb46cc9e6d12dd458"),
     "toolchain/python-downloads.json": (
         "53c71f1d86e288c464607dc813c8bce35ca424df1a8e30b392369cb3eaee8053"
     ),
     "toolchain/runtime-3.13.json": (
-        "107129ae58440b1a7982b39c4f19ee2dd131247e6389d302365dbc66ecef0d95"
+        "312811324b394b73622fe9e907ca5386424278696d0019f3ef18396b72ac1a75"
     ),
-    "toolchain/runtime.json": ("8e505594f9c31c20e89b0b0091697d406beeac6e06d1f73c8954c2028c277c3d"),
+    "toolchain/runtime.json": ("e9eb81e8309235941a2c231ace4616a751c22c858573bfa9d1db0a9a40a13e72"),
 }
 
 
@@ -71,7 +75,7 @@ def verify_installed_kit_files(
     *,
     expected_digests: dict[str, str] | None = None,
 ) -> dict[str, str]:
-    """Verify every installed field-kit guardrail and toolchain file against its pinned SHA-256."""
+    """Verify every installed kit guardrail and toolchain file against its pinned SHA-256."""
     expected = INSTALLED_KIT_SHA256 if expected_digests is None else expected_digests
     root = repo_root.resolve()
     checked: dict[str, str] = {}

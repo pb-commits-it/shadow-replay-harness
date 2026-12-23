@@ -525,11 +525,7 @@ def run_dryrun_pilot_suite(
         def log_message(self, format: str, *args: object) -> None:
             return
 
-    guard = HostSafetyGuard(
-        enforce_backup_window=False,
-        require_meminfo=False,
-        mem_available_fn=lambda: None,
-    )
+    guard = HostSafetyGuard(enabled=False)
     server = ThreadingHTTPServer(("127.0.0.1", 0), _DryRunHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
