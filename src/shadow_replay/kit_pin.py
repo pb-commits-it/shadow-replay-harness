@@ -57,7 +57,7 @@ INSTALLED_KIT_SHA256: dict[str, str] = {
     ),
     "scripts/setup.sh": ("1d1d364afb83edbb61f0b5524a07c4e40fd0368b840fa025ef0bccc47afaf2cb"),
     "toolchain/font-requirements.txt": (
-        "ad753a889eacfafa51af93c9e342015aae11da4e58f6d0d30549fe8299c0f535"
+        "cd6e117af7ce9fccd187982f00b987c7d3eeb354e035c749be376e19f6dc54fb"
     ),
     "toolchain/gitleaks.json": ("9452e200a52f8abc96799343ba8842f787e74cd932f8fd6fb46cc9e6d12dd458"),
     "toolchain/python-downloads.json": (
