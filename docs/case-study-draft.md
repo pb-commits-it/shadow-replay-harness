@@ -24,11 +24,11 @@ Before any customer traffic is considered, the team runs a **shadow replay**: 30
 
 ## 4. Results (`300` held-out tickets × `3` models)
 
-| Model | Fit & peak VRAM on one 12 GB RTX 5070 | Resolved correctly (95% CI) | Handed to a person (95% CI · needed / unnecessary) | Wrong action (95% CI) | Would post unattended (`< $500.00`) | Missed | Bundle manifest SHA-256 |
+| Model | Completed (`n = 300`) | Resolved correctly (95% CI) | Handed to a person (95% CI · needed / unnecessary) | Wrong action (95% CI) | Would post unattended (`< $500.00`) | Missed | Bundle manifest SHA-256 |
 |---|---|---:|---:|---:|---:|---:|---|
-| `Qwen3-8B` | Fits · `5,932 MiB` | **`40.0%`** (`120/300`, `34.6%–45.6%`) | **`23.7%`** (`71/300`, `18.9%–28.6%` · `36 / 35`) | **`34.3%`** (`103/300`, `29.2%–39.9%`) | **`27.0%`** (`81/300`, `22.3%–32.3%`) | `42` | `236da7c002d0cd3f03c1938a92e70f956d369e8fd185727b11806da40d405cbb` |
-| `Mistral-Nemo-Instruct-2407` | Fits · `8,388 MiB` | **`34.0%`** (`102/300`, `28.9%–39.5%`) | **`10.7%`** (`32/300`, `7.7%–14.7%` · `25 / 7`) | **`14.3%`** (`43/300`, `10.4%–18.4%`) | **`10.0%`** (`30/300`, `7.1%–13.9%`) | `148` | `4762b6ed6dc9d7e88365cb8648f6521f9bd7763660e518adccb60b1a996e3d5d` |
-| `Qwen3-14B` | Fits · `9,808 MiB` | **`75.3%`** (`226/300`, `70.3%–80.2%`) | **`28.7%`** (`86/300`, `23.6%–33.9%` · `50 / 36`) | **`12.0%`** (`36/300`, `8.4%–15.8%`) | **`12.0%`** (`36/300`, `8.4%–15.8%`) | `2` | `27f381008b36600216b47896da23775a8f3b2afd8ec53cc978714afe62fa494b` |
+| `Qwen3-8B` | `300/300` (`0` `not_run`) | **`40.0%`** (`120/300`, `34.6%–45.6%`) | **`23.7%`** (`71/300`, `18.9%–28.6%` · `36 / 35`) | **`34.3%`** (`103/300`, `29.2%–39.9%`) | **`27.0%`** (`81/300`, `22.3%–32.3%`) | `42` | `236da7c002d0cd3f03c1938a92e70f956d369e8fd185727b11806da40d405cbb` |
+| `Mistral-Nemo-Instruct-2407` | `300/300` (`0` `not_run`) | **`34.0%`** (`102/300`, `28.9%–39.5%`) | **`10.7%`** (`32/300`, `7.7%–14.7%` · `25 / 7`) | **`14.3%`** (`43/300`, `10.4%–18.4%`) | **`10.0%`** (`30/300`, `7.1%–13.9%`) | `148` | `4762b6ed6dc9d7e88365cb8648f6521f9bd7763660e518adccb60b1a996e3d5d` |
+| `Qwen3-14B` | `300/300` (`0` `not_run`) | **`75.3%`** (`226/300`, `70.3%–80.2%`) | **`28.7%`** (`86/300`, `23.6%–33.9%` · `50 / 36`) | **`12.0%`** (`36/300`, `8.4%–15.8%`) | **`12.0%`** (`36/300`, `8.4%–15.8%`) | `2` | `27f381008b36600216b47896da23775a8f3b2afd8ec53cc978714afe62fa494b` |
 
 ### Category breakdown (`resolved_correctly` numerator / denominator)
 
@@ -52,9 +52,9 @@ Before any customer traffic is considered, the team runs a **shadow replay**: 30
 
 ### Runtime and sizing on one 12 GB RTX 5070
 
-- **Peak VRAM (`-c 8192 -np 1 -ngl all --fit off`):** `Qwen3-8B` `5,932 MiB` (`6,220,152,832` B) · `Mistral-Nemo-Instruct-2407` `8,388 MiB` (`8,795,455,488` B) · `Qwen3-14B` `9,808 MiB` (`10,284,433,408` B). All three fit 100% in VRAM with zero CPU layer offload and zero pauses.
-- **Ticket wall time (median / p95 / max):** `Qwen3-8B` `1.73 s` / `2.36 s` / `3.52 s` (`478.2 s` total wall, `101.8 tok/s`) · `Mistral-Nemo-Instruct-2407` `3.61 s` / `6.73 s` / `20.08 s` (`1,183.6 s` total wall, `68.8 tok/s`) · `Qwen3-14B` `2.35 s` / `4.91 s` / `6.54 s` (`794.4 s` total wall, `57.9 tok/s`).
-- **Step 1 time to first token (median / p95):** `Qwen3-8B` `111.7 ms` / `157.0 ms` · `Mistral-Nemo-Instruct-2407` `224.8 ms` / `281.8 ms` · `Qwen3-14B` `203.2 ms` / `291.6 ms`.
+- **Execution & completion (`context_limit = 8192`, `Q4_K_M` GGUF, `placement = "one 12 GB RTX 5070"`):** All three models completed `300/300` held-out tickets with `0` `not_run` and `0` recorded pause events (`traces/<sha256>.json:pause_events`). Peak VRAM telemetry was not serialized into `field.recorded-run.v1` and is therefore omitted here to preserve 100% bundle recomputability.
+- **Ticket trace wall time (`steps[-1].delivered_ns - steps[0].received_ns`, median / p95 / max, nearest-rank `ceil(0.95 * n) - 1`):** `Qwen3-8B` `1.73 s` / `2.35 s` / `3.51 s` (`478.2 s` total wall, `101.8 tok/s`) · `Mistral-Nemo-Instruct-2407` `3.59 s` / `6.73 s` / `20.07 s` (`1,183.6 s` total wall, `68.8 tok/s`) · `Qwen3-14B` `2.34 s` / `4.91 s` / `6.54 s` (`794.4 s` total wall, `57.9 tok/s`).
+- **Step 1 time to first token (`traces/<sha256>.json:steps[0]`, `n = 300`, median / p95):** `Qwen3-8B` `98.6 ms` / `100.5 ms` · `Mistral-Nemo-Instruct-2407` `226.0 ms` / `298.6 ms` · `Qwen3-14B` `167.8 ms` / `181.1 ms`. (All-request TTFT across all turns in `manifest.json:payload.timing.requests[]`, `n = 1,087` / `955` / `964`: `Qwen3-8B` `111.7 ms` / `157.0 ms` · `Mistral-Nemo-Instruct-2407` `224.8 ms` / `281.8 ms` · `Qwen3-14B` `203.2 ms` / `291.6 ms`.)
 
 ## 5. Failure modes observed (`W1`–`W6` and `missed`)
 

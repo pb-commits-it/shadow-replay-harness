@@ -192,7 +192,7 @@ export function ReportView(props: {
               <dt>Weights</dt>
               <dd>
                 {recordedAny ? (
-                  '4-bit Q4_K_M GGUF · all 3 fit'
+                  '4-bit Q4_K_M GGUF · 3/3 completed (300/300)'
                 ) : (
                   <>
                     One 4-bit scheme for all · VRAM <PlannedSlot />

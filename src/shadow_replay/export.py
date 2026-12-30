@@ -733,8 +733,12 @@ def export_run_bundle(
                     "bits_per_weight": None,
                     "format": "GGUF",
                     "reason": (
-                        "4-bit Q4_K_M quantization scheme shared across all three models; "
-                        "fit on one 12 GB RTX 5070 is to be measured by the pilot."
+                        "4-bit Q4_K_M GGUF quantization scheme shared across all three models."
+                        if recorded
+                        else (
+                            "4-bit Q4_K_M quantization scheme shared across all three models; "
+                            "fit on one 12 GB RTX 5070 is to be measured by the pilot."
+                        )
                     ),
                     "scheme": "Q4_K_M",
                 },

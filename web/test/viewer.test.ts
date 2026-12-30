@@ -377,7 +377,8 @@ describe('viewer formatters, manifest-backed loader, SSR honesty, and XSS guards
     // M6: report.html renders all 3 recorded rates, splits, and paired differences
     const repHtml = screens['report.html'].markup;
     expect(repHtml).toContain('Replay complete');
-    expect(repHtml).toContain('4-bit Q4_K_M GGUF · all 3 fit');
+    expect(repHtml).toContain('4-bit Q4_K_M GGUF · 3/3 completed (300/300)');
+    expect(repHtml).not.toContain('all 3 fit');
     expect(repHtml).toContain('40.0%');
     expect(repHtml).toContain('34.0%');
     expect(repHtml).toContain('75.3%');

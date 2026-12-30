@@ -1041,3 +1041,98 @@ def test_s11_reject_sse_private_and_dict_key_host_paths() -> None:
     )
     with pytest.raises(ArtifactError, match="Private"):
         reject_sse_private(after_done_sse)
+
+
+def test_recorded_export_quantization_reason_omits_to_be_measured(tmp_path: Path) -> None:
+    """Recorded exports omit pre-replay 'to be measured' copy in quantization.reason."""
+    from shadow_replay.commitments import write_commitments
+
+    held_tickets, _, _ = load_frozen_split(TICKETS_DIR, "held-out")
+    t0 = held_tickets[0]
+    manifest_sha = sha256_hex((TICKETS_DIR / "manifest.json").read_bytes())
+
+    class _SingleTurnHandler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length", "0"))
+            _ = self.rfile.read(length)
+            c1 = {
+                "choices": [
+                    {
+                        "delta": {
+                            "role": "assistant",
+                            "tool_calls": [
+                                {
+                                    "function": {
+                                        "arguments": '{"reason":"recorded_quantization_check"}',
+                                        "name": "escalate",
+                                    },
+                                    "id": "call_q1",
+                                    "index": 0,
+                                }
+                            ],
+                        },
+                        "finish_reason": None,
+                        "index": 0,
+                    }
+                ]
+            }
+            c2 = {
+                "choices": [{"delta": {}, "finish_reason": "tool_calls", "index": 0}],
+                "usage": {"completion_tokens": 10, "prompt_tokens": 200},
+            }
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            self.wfile.write(f"data: {json.dumps(c1)}\n\n".encode())
+            self.wfile.write(f"data: {json.dumps(c2)}\n\n".encode())
+            self.wfile.write(b"data: [DONE]\n\n")
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    server = HTTPServer(("127.0.0.1", 0), _SingleTurnHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        commitments_path = tmp_path / "pinned-commitments.json"
+        write_commitments(
+            commitments_path,
+            TICKETS_DIR,
+            weights_by_model={"Qwen3-8B": "cd" * 32},
+        )
+        run_dir = tmp_path / "run-recorded"
+        run_model_replay(
+            run_dir=run_dir,
+            model_id="Qwen3-8B",
+            endpoint_url=f"http://127.0.0.1:{server.server_address[1]}",
+            tickets=(t0,),
+            dataset_manifest_sha256=manifest_sha,
+            weights_sha256="cd" * 32,
+            server_build="llama.cpp/0.4.1-dev-26394b4",
+            commitments_path=commitments_path,
+            tickets_dir=TICKETS_DIR,
+        )
+        rec_dir, rec_ver = export_run_bundle(
+            run_dir=run_dir,
+            tickets_dir=TICKETS_DIR,
+            bundles_root=tmp_path / "bundles-recorded",
+            recorded=True,
+            recorded_at="2026-12-19T16:40:30Z",
+        )
+        assert verify(rec_dir / "manifest.json").manifest_sha256 == rec_ver.manifest_sha256
+        rec_reason = str(rec_ver.manifest["payload"]["configuration"]["quantization"]["reason"])
+        assert "to be measured" not in rec_reason.lower()
+        assert "Q4_K_M" in rec_reason
+
+        ex_dir, ex_ver = export_run_bundle(
+            run_dir=run_dir,
+            tickets_dir=TICKETS_DIR,
+            bundles_root=tmp_path / "bundles-example",
+            recorded=False,
+        )
+        assert verify(ex_dir / "manifest.json").manifest_sha256 == ex_ver.manifest_sha256
+        ex_reason = str(ex_ver.manifest["payload"]["configuration"]["quantization"]["reason"])
+        assert "to be measured" in ex_reason.lower()
+    finally:
+        server.shutdown()
+        server.server_close()
