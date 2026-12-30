@@ -20,7 +20,7 @@ Visitors need to inspect the three-model comparison (with paired 95% cluster-boo
    - Opening the raw-bodies drawer on `trace.html` validates `bodies/<64-hex>.(json|sse|txt)` against the walkthrough manifest's `files[]`, hashes the raw bytes in the browser, and withholds the preview on any SHA-256 mismatch or missing `crypto.subtle`.
 3. **Pre-replay honesty contract and automated gates:**
    - Until `field.recorded-run.v1` bundles (`recorded: true`) are exported in Slice 9, every unmeasured model rate and paired difference renders as `to be measured` alongside each model's `not_run_reason`. Scripted walkthrough traces on `trace.html` carry `Example · not a model run`, label turns `Agent turn (scripted)`, and mark model-only timing/token slots `not applicable · example`.
-   - `npm run check` (`eslint` + `tsc` + `vitest` + `build`, run in `scripts/verify.sh` and `clean-clone` CI) enforces bundle tamper rejection, raw-body fail-closed withholding, `$`-pattern safety, per-ticket trace prerendering, honesty text checks, and XSS prohibitions; `web/tools/verify-ui.mjs` (wired into hosted CI `ui-verify`) enforces headless `axe-core`, zero horizontal overflow at `1440x900` and `390x844`, `prefers-reduced-motion: reduce`, and a serial mobile Lighthouse pass.
+   - `npm run check` (`eslint` + `tsc` + `vitest` + `build`, run offline in `scripts/verify.sh`) enforces bundle tamper rejection, raw-body fail-closed withholding, `$`-pattern safety, per-ticket trace prerendering, honesty text checks, and XSS prohibitions; `web/tools/verify-ui.mjs` (run locally via `npm run verify:ui`) enforces headless `axe-core`, zero horizontal overflow at `1440x900` and `390x844`, `prefers-reduced-motion: reduce`, and a serial mobile Lighthouse pass.
 
 ## Consequences
 

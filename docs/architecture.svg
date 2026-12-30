@@ -39,7 +39,7 @@
 
 <circle class="n" cx="38" cy="36" r="14"/><text class="nt" x="38" y="40" text-anchor="middle">1</text>
 <text class="lane" x="62" y="43">BUILD · BEFORE THE RUN</text>
-<text class="lsub" x="24" y="68">deterministic · rebuilt in CI · no model</text>
+<text class="lsub" x="24" y="68">deterministic · rebuilt offline · no model</text>
 
 <rect class="box" x="24" y="84" width="340" height="66"/>
 <text class="bh" x="40" y="108">PUBLIC SEED</text>
@@ -139,7 +139,7 @@
 <text class="bh" x="856" y="266">FIELD-KIT RECORDED VERIFY</text>
 <text class="t" x="856" y="286">re-derives each outcome from its trace</text>
 <text class="t" x="856" y="304">recomputes rates, intervals, comparison</text>
-<text class="m" x="856" y="326">CI and anyone · no model · no GPU</text>
+<text class="m" x="856" y="326">offline · anyone · no model · no GPU</text>
 
 <path class="ar" d="M1008 338 V366"/>
 <rect class="box" x="840" y="368" width="336" height="100"/>
@@ -177,7 +177,7 @@
 <line x1="1014" y1="712" x2="1014" y2="768" stroke="#151a18" stroke-width="1.5"/>
 <text class="tbk" x="862" y="696">PROJECT</text><text class="tbv" x="862" y="708">10 · shadow-replay-harness</text>
 <text class="tbk" x="862" y="724">SHEET</text><text class="tbv" x="862" y="736">Architecture</text>
-<text class="tbk" x="1024" y="724">REV</text><text class="tbv" x="1024" y="736">C</text>
+<text class="tbk" x="1024" y="724">REV</text><text class="tbv" x="1024" y="736">D</text>
 <text class="tbk" x="862" y="752">CLIENT</text><text class="tbv" x="862" y="764">Cotter &amp; Key · demo</text>
-<text class="tbk" x="1024" y="752">STATUS</text><text class="tbv" x="1024" y="764">Replay pending</text>
+<text class="tbk" x="1024" y="752">STATUS</text><text class="tbv" x="1024" y="764">Replay complete</text>
 </svg>

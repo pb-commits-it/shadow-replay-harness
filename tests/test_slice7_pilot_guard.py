@@ -609,7 +609,7 @@ def test_dryrun_pilot_honest_incomplete_on_pause_and_pinned_gpu_pilot(
     unpinned_path = tmp_path / "commitments" / "unpinned.json"
     write_commitments(unpinned_path, TICKETS_DIR)
 
-    # Simulate a low-RAM CI runner so dry-run proves it never enforces a GPU RAM floor
+    # Simulate a low-RAM verification host so dry-run proves it never enforces a GPU RAM floor
     monkeypatch.setattr(
         "shadow_replay.runner.guard.read_linux_mem_available_bytes",
         lambda: 2 * 1024**3,

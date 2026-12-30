@@ -12,9 +12,6 @@ INSTALLED_KIT_SHA256: dict[str, str] = {
     ".githooks/commit-msg": ("509f96a4d4b1963f3dc1f30c8fbb005fd62e3227516f6ac65358b0466f660427"),
     ".githooks/pre-commit": ("2eed4a63ffbf0a0516670239573e2c54a58e0be06770f29c89abd2acd07c6811"),
     ".githooks/pre-push": ("a04e113aa70e97a4b0bd6ea690bb51a461a8807a4f2102d73575373e293678e2"),
-    ".github/workflows/release.yml": (
-        "1ede8181d912a740d25b7eff4902a4089a77d5d026d8276deaca5f7f9a461e41"
-    ),
     ".python-version": ("f01d748a75eb195e6fd73201279bfb23f09036ddd360eb3e9ff40ef042acbc8a"),
     "host-guard.example.toml": ("6a27d279e787f4b7c58041eacf8c236e15a8001239b74ca2553c960cd0c9e6d0"),
     "python/fieldkit/binaries.py": (
@@ -35,10 +32,6 @@ INSTALLED_KIT_SHA256: dict[str, str] = {
     "scripts/check_runtime.py": (
         "ca6ef393d9bc01c654bb9f2b59ebbe2d0b2d97b87895e4232cc2f68b5c926750"
     ),
-    "scripts/check_workflows.py": (
-        "e91bd4ae4a5aade1f1714dca9f297b76d691fd90c01d0bdbc23622f2add349de"
-    ),
-    "scripts/ci_history.py": ("f3cfc8f26ff356f773825e077df4d48b1a999431d7fd0bf636d1a6c446c106c9"),
     "scripts/guardrails.py": ("3e264b0c3e8f87f3e22b2da17014e6768754d09b20463848d512c55dd9d3b847"),
     "scripts/install-guardrails.sh": (
         "4f7a44813db818d19d81eb76d07ef5ce02732f15ae71e0370b7d398da3297d88"

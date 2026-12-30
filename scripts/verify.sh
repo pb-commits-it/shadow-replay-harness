@@ -6,7 +6,10 @@ uv lock --check
 uv run --locked ruff check .
 uv run --locked ruff format --check .
 uv run --locked mypy
-python3 scripts/check_workflows.py
+if [ -e .github ]; then
+  printf '%s\n' "FAIL: .github/ directory is forbidden by no-Actions policy." >&2
+  exit 1
+fi
 uv run --locked pytest
 uv run --locked shadow-replay tickets --check
 uv run --locked shadow-replay label --check

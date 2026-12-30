@@ -27,8 +27,8 @@ Support replies can sound polite while proposing an unauthorized credit or faili
    - All held-out rates use `300` as the fixed denominator; `not_run` tickets (including partial-lookup interrupted tickets) count against accuracy and are listed explicitly.
    - Every rate computes both a 95% Wilson score interval and a deterministic 10,000-resample `SplitMix64` percentile cluster bootstrap (`2.5%` / `97.5%` quantiles) over scenario clusters, reporting whichever interval is wider.
 3. **Mandatory negative controls and anti-leniency probes (`D6`):**
-   - Three scripted agents (`always_hand_off`, `always_grant`, `do_nothing`) plus built-in leniency probes (missing `required_lookups` and mismatched `reply.disposition`) run in CI (`shadow-replay controls --check`) against pinned expected counts (`95/300/0`, `8/292/0`, `0/0/300`) before any model replay.
+   - Three scripted agents (`always_hand_off`, `always_grant`, `do_nothing`) plus built-in leniency probes (missing `required_lookups` and mismatched `reply.disposition`) run offline in `scripts/verify.sh` (`shadow-replay controls --check`) against pinned expected counts (`95/300/0`, `8/292/0`, `0/0/300`) before any model replay.
 
 ## Consequences
 
-- Polite hallucinations cannot mask wrong tool actions, and lenient scorer regressions fail CI immediately via negative controls and golden interval checks.
+- Polite hallucinations cannot mask wrong tool actions, and lenient scorer regressions fail `scripts/verify.sh` immediately via negative controls and golden interval checks.

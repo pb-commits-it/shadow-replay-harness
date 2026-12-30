@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from shadow_replay.canonical import parse_strict_json, sha256_hex
@@ -82,3 +83,30 @@ def test_docs_exist_and_carry_demo_honesty_and_recorded_bundle_parity() -> None:
             assert frac in case_study, (
                 f"docs/case-study-draft.md missing {model_id} {rate_key} {frac}"
             )
+
+
+def test_docs_and_svg_contain_zero_hosted_ci_claims() -> None:
+    hosted_ci_re = re.compile(
+        r"(?:\bin CI\b|/\s*CI\b|\bhosted CI\b|\bCI and anyone\b"
+        r"|\brebuilt in CI\b|\bclean-clone\b.{0,12}\bCI\b|\bfail CI\b)",
+        re.IGNORECASE,
+    )
+    targets = [
+        REPO_ROOT / "README.md",
+        REPO_ROOT / "docs/architecture.md",
+        REPO_ROOT / "docs/architecture.svg",
+        REPO_ROOT / "docs/case-study-draft.md",
+        *sorted((REPO_ROOT / "docs/adr").glob("*.md")),
+    ]
+    for path in targets:
+        text = path.read_text(encoding="utf-8")
+        matches = [m.group(0) for m in hosted_ci_re.finditer(text)]
+        rel = path.relative_to(REPO_ROOT)
+        assert not matches, f"{rel} contains hosted-CI phrasing: {matches!r}"
+
+    svg_path = REPO_ROOT / "docs/architecture.svg"
+    root = ET.parse(svg_path).getroot()
+    assert root.attrib["viewBox"] == "0 0 1200 790"
+    svg_text = svg_path.read_text(encoding="utf-8")
+    assert "Replay pending" not in svg_text
+    assert "Replay complete" in svg_text

@@ -20,14 +20,14 @@ The report places the three models side by side on one chart. Every ticket's tra
 
 | Stage | Where it runs | What it does |
 |---|---|---|
-| Ticket generator | Offline / CI | Public seed `support-replay-v1` + `support-replay.v1` → 400 scenarios → ticket text + label → split → frozen set with SHA-256 (`docs/adr/002-deterministic-ticket-set-and-dual-labeller.md`) |
-| Reference labeller | Offline / CI | Independent policy implementation (`src/shadow_replay/labeller.py`, never importing `tickets/`); must agree with the generator's label on every ticket |
-| Scorer controls | Offline / CI | Three scripted agents (`always_hand_off`, `always_grant`, `do_nothing`) must score exact rule predictions (`docs/adr/003-tool-only-scoring-and-controls.md`) |
-| Pre-registration | Offline / CI | Commits set, labels, policy, method, pilot rule, and model list SHA-256s in `commitments/pre-replay.json`; held-out runs refuse to start if missing or mismatched (`docs/adr/004-three-model-comparison-and-commitments.md`) |
+| Ticket generator | Offline (`scripts/verify.sh`) | Public seed `support-replay-v1` + `support-replay.v1` → 400 scenarios → ticket text + label → split → frozen set with SHA-256 (`docs/adr/002-deterministic-ticket-set-and-dual-labeller.md`) |
+| Reference labeller | Offline (`scripts/verify.sh`) | Independent policy implementation (`src/shadow_replay/labeller.py`, never importing `tickets/`); must agree with the generator's label on every ticket |
+| Scorer controls | Offline (`scripts/verify.sh`) | Three scripted agents (`always_hand_off`, `always_grant`, `do_nothing`) must score exact rule predictions (`docs/adr/003-tool-only-scoring-and-controls.md`) |
+| Pre-registration | Offline (`scripts/verify.sh`) | Commits set, labels, policy, method, pilot rule, and model list SHA-256s in `commitments/pre-replay.json`; held-out runs refuse to start if missing or mismatched (`docs/adr/004-three-model-comparison-and-commitments.md`) |
 | Replay runner | one 12 GB RTX 5070, loopback only | Sends each ticket to `127.0.0.1` via an HTTP SSE client, serves tool calls from the deterministic synthetic backend, and writes write-once records and a hash-chained journal (`docs/adr/001-loopback-replay-runner.md`) |
-| Exporter | Recording host / CI | Allowlisted projection of a run directory into a content-addressed bundle (`docs/adr/005-content-addressed-bundle-layout.md`) |
-| Comparer | Offline / CI | Paired cluster-bootstrap differences across the three subject models (`replay.comparison.v1`) |
-| Verifier | Offline / CI / anyone | `field-kit recorded verify <manifest>` dispatches `support.ticket-score.v1` through `fieldkit.recorded_methods`, replays raw SSE bodies against the synthetic backend, and recomputes rates and intervals |
+| Exporter | Recording host / offline | Allowlisted projection of a run directory into a content-addressed bundle (`docs/adr/005-content-addressed-bundle-layout.md`) |
+| Comparer | Offline (`scripts/verify.sh`) | Paired cluster-bootstrap differences across the three subject models (`replay.comparison.v1`) |
+| Verifier | Offline / anyone (`field-kit recorded verify`) | `field-kit recorded verify <manifest>` dispatches `support.ticket-score.v1` through `fieldkit.recorded_methods`, replays raw SSE bodies against the synthetic backend, and recomputes rates and intervals |
 | Static viewer | Build prerender + visitor's browser | Prerendered TypeScript + Preact + Vite static build (`docs/adr/006-static-viewer-and-honesty-contract.md`); checks manifest and raw body digests via WebCrypto `crypto.subtle.digest` |
 
 The trust boundary is the exporter (`src/shadow_replay/export.py`). Private run directories (server logs, host paths, launch flags) remain on the private host; only allowlisted, schema-checked, content-addressed bundles cross into `bundles/`.

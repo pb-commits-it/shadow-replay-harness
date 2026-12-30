@@ -1,11 +1,8 @@
-"""Tests for Slice 1 repository skeleton, installed kit pins, workflows, and canonical JSON."""
+"""Tests for Slice 1 skeleton, installed kit pins, no-Actions policy, and canonical JSON."""
 
 from __future__ import annotations
 
-import json
 import shutil
-import subprocess
-import sys
 from importlib import resources
 from pathlib import Path
 
@@ -63,31 +60,17 @@ def test_installed_kit_verifier_fails_closed_on_edit_or_removal(tmp_path: Path) 
         verify_installed_kit_files(tmp_path, expected_digests=subset)
 
 
-def test_workflow_policy_and_clean_clone_job() -> None:
-    result = subprocess.run(
-        [sys.executable, str(REPO_ROOT / "scripts/check_workflows.py")],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert result.stdout.strip() == "PASS"
-
-    ci_doc = json.loads((REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
-    required_jobs = {
-        "policy",
-        "attribution-identity",
-        "secret-scan",
-        "security",
-        "lint",
-        "types",
-        "tests",
-        "build",
-        "clean-clone",
-    }
-    assert required_jobs.issubset(set(ci_doc["jobs"]))
-    assert "clean-clone" in ci_doc["jobs"]["tests"]["needs"]
+def test_no_github_workflows_or_actions_present() -> None:
+    assert not (REPO_ROOT / ".github").exists()
+    assert list(REPO_ROOT.glob(".github/**/*")) == []
+    assert not any(key.startswith(".github/") for key in INSTALLED_KIT_SHA256)
+    assert "scripts/check_workflows.py" not in INSTALLED_KIT_SHA256
+    assert "scripts/ci_history.py" not in INSTALLED_KIT_SHA256
+    assert not (REPO_ROOT / "scripts/check_workflows.py").exists()
+    assert not (REPO_ROOT / "scripts/ci_history.py").exists()
+    verify_sh = (REPO_ROOT / "scripts/verify.sh").read_text(encoding="utf-8")
+    assert "check_workflows.py" not in verify_sh
+    assert ".github" in verify_sh
 
 
 def test_canonical_json_sorts_keys_and_rejects_invalid_inputs() -> None:
